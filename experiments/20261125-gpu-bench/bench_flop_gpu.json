@@ -1,0 +1,6 @@
+{"gtopen_commit":"cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd","machine":"Windows-11-10.0.26200-SP0","processor":"AMD64 Family 26 Model 36 Stepping 0, AuthenticAMD","gpu":"NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 596.36","rows":[
+{"line":"srp","tree":"small","flop":"Qs7h2d","nodes":246828,"arena_mb":844.392348,"vram_mb":4309.147996,"gpu_available":true,"solved_on_gpu":true,"gpu_note":"","iterations":80,"exploit_pct":0.39973701655004795,"seconds":14.2},
+{"line":"srp","tree":"small","flop":"Th9h8c","nodes":246828,"arena_mb":829.3699,"vram_mb":4251.65206,"gpu_available":true,"solved_on_gpu":true,"gpu_note":"","iterations":80,"exploit_pct":0.3077528412818409,"seconds":8.0},
+{"line":"srp","tree":"small","flop":"AsKd5s","nodes":246828,"arena_mb":830.473436,"vram_mb":4261.138212,"gpu_available":true,"solved_on_gpu":true,"gpu_note":"","iterations":80,"exploit_pct":0.2782045633503194,"seconds":8.0}],
+"notes":"rich tree (1.17M nodes, ~3.8 GB solver data) refused: GTOpen RAM cap 2100 MB with other apps open; would not fit 8 GB VRAM either",
+"gtopen_version":{"commit":"cb52f9a68","version":"1.7.1"}}
