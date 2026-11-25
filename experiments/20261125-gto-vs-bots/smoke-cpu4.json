@@ -1,0 +1,50 @@
+{
+  "settings": {
+    "opponents": "nit,tag,lag,station,maniac,passive",
+    "decks": 10,
+    "stack": 200,
+    "seed": 0,
+    "flop_iters": 20,
+    "turn_iters": 100,
+    "river_iters": 200,
+    "threads": 4,
+    "gtopen_url": null,
+    "tag": "smoke-cpu4",
+    "out_dir": "experiments/20261125-gto-vs-bots",
+    "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+  },
+  "matches": [
+    {
+      "opponent": "nit",
+      "gto": {
+        "hands": 20,
+        "net_chips": -57,
+        "bb_per_100": -142.5,
+        "ci95_bb_per_100": 230.41581012499023,
+        "std_bb_per_100": 54.922792699340576,
+        "max_drawdown_bb": 32.5,
+        "ci_low": -372.91581012499023,
+        "ci_high": 87.91581012499023
+      },
+      "seconds": 73.1,
+      "fallback_share": 0.0476,
+      "agent_stats": {
+        "preflop_solves": 1,
+        "solve_seconds_preflop": 0.15,
+        "decisions": 21,
+        "gto_preflop": 13,
+        "solves_flop": 4,
+        "solve_seconds_flop": 68.36,
+        "gto_flop": 4,
+        "solves_turn": 2,
+        "solve_seconds_turn": 2.84,
+        "gto_turn": 2,
+        "solves_river": 1,
+        "solve_seconds_river": 0.06,
+        "gto_river": 1,
+        "fallback": 1,
+        "fallback_flop": 1
+      }
+    }
+  ]
+}
