@@ -1,0 +1,260 @@
+"""Heads-up baseline GTO agent backed by GTOpen.
+
+* Preflop: a solved heads-up preflop game for the effective stack (bucketed
+  to ``stack_bucket_bb``), looked up by hand class.
+* Postflop: re-solve at the start of every street from the real pot and
+  stacks. The flop uses the ranges exported from the preflop solution; the
+  turn and river use both players' ranges narrowed by the previous street's
+  solved strategy along the observed line.
+
+The agent only uses what a player at the table can see: its own cards, the
+board and the public action. Ranges come from the solver's strategy, never
+from the opponent's cards.
+
+When the observed line cannot be followed in the solved tree (for example an
+opponent raise in a street tree without raises), the agent finishes the hand
+with a simple pot-odds rule and counts it in ``stats["fallback"]``, so the
+share of GTO decisions is always visible in experiment logs.
+"""
+
+from __future__ import annotations
+
+import random
+import time
+from collections import Counter
+
+from apai.agents.hand_strength import equity
+from apai.core.types import Action, ActionKind, ActionRecord, Observation, Street
+from apai.solvers.gtopen import GTOpenClient, PreflopGame
+from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, Path, StreetSolve, TreeShape
+from apai.solvers.preflop import PreflopSolution
+from apai.solvers.preflop import translate as pf_translate
+from apai.solvers.ranges import class_index
+
+_PREV = {Street.TURN: Street.FLOP, Street.RIVER: Street.TURN}
+
+
+class HeadsUpGtoAgent:
+    def __init__(
+        self,
+        client: GTOpenClient,
+        name: str = "gto",
+        seed: int = 0,
+        stack_bucket_bb: float = 10.0,
+        preflop_game: dict | None = None,
+        flop_tree: TreeShape = FLOP_TREE,
+        later_tree: TreeShape = TURN_RIVER_TREE,
+        iterations: dict[Street, int] | None = None,
+        target_exploit_pct: float = 0.5,
+    ) -> None:
+        self.client = client
+        self.name = name
+        self.rng = random.Random(seed)
+        self.stack_bucket_bb = stack_bucket_bb
+        self.preflop_game = preflop_game or {}
+        self.flop_tree = flop_tree
+        self.later_tree = later_tree
+        self.iterations = {Street.FLOP: 60, Street.TURN: 200, Street.RIVER: 300, **(iterations or {})}
+        self.target_exploit_pct = target_exploit_pct
+        self.stats: Counter[str] = Counter()
+        self._preflop: dict[float, PreflopSolution] = {}
+        self._hand_id: str | None = None
+        self._pf: PreflopSolution | None = None
+        self._solve: StreetSolve | None = None
+        self._solve_street: Street | None = None
+        self._broken = False
+
+    # ------------------------------------------------------------------ api
+    def act(self, obs: Observation) -> Action:
+        if len(obs.players) != 2:
+            raise ValueError("HeadsUpGtoAgent plays heads-up only")
+        if obs.hand_id != self._hand_id:
+            self._new_hand(obs)
+        self.stats["decisions"] += 1
+        action = None
+        if not self._broken:
+            action = self._preflop_action(obs) if obs.street is Street.PREFLOP else self._postflop_action(obs)
+        if action is None:
+            self._broken = True
+            self.stats["fallback"] += 1
+            self.stats[f"fallback_{obs.street.value}"] += 1
+            action = self._fallback(obs)
+        return action
+
+    # -------------------------------------------------------------- preflop
+    def _new_hand(self, obs: Observation) -> None:
+        self._hand_id = obs.hand_id
+        self._solve = None
+        self._solve_street = None
+        self._broken = False
+        bb = obs.big_blind
+        start = min(p.stack + p.street_bet for p in obs.players) if obs.street is Street.PREFLOP else None
+        if start is None:
+            self._pf = None
+            return
+        stack_bb = max(self.stack_bucket_bb, round(start / bb / self.stack_bucket_bb) * self.stack_bucket_bb)
+        if stack_bb not in self._preflop:
+            t = time.monotonic()
+            game = PreflopGame.heads_up(stack_bb, **self.preflop_game)
+            self._preflop[stack_bb] = PreflopSolution.solve(self.client, game)
+            self.stats["preflop_solves"] += 1
+            self.stats["solve_seconds_preflop"] += time.monotonic() - t
+        self._pf = self._preflop[stack_bb]
+
+    def _pf_path(self, obs: Observation) -> tuple[int, ...] | None:
+        assert self._pf is not None
+        path: tuple[int, ...] = ()
+        for rec in obs.actions:
+            if rec.street is not Street.PREFLOP or rec.kind in (ActionKind.POST_SB, ActionKind.POST_BB):
+                continue
+            node = self._pf.node(path)
+            if node is None or node.kind != "action" or node.actor_pos != self._pos(obs, rec.seat):
+                return None
+            i = pf_translate(node, rec.kind.value, rec.to_amount / obs.big_blind, rec.all_in)
+            if i is None:
+                return None
+            path += (i,)
+        return path
+
+    @staticmethod
+    def _pos(obs: Observation, seat: int) -> str:
+        return "SB" if seat == obs.button else "BB"
+
+    def _preflop_action(self, obs: Observation) -> Action | None:
+        if self._pf is None:
+            return None
+        path = self._pf_path(obs)
+        node = None if path is None else self._pf.node(path)
+        if node is None or node.kind != "action" or node.actor_pos != self._pos(obs, obs.seat):
+            return None
+        probs = node.probs(class_index(*obs.hole_cards))
+        a = node.actions[self._sample(probs)]
+        self.stats["gto_preflop"] += 1
+        if a.kind == "fold":
+            return Action.check() if obs.legal.can_check else Action.fold()
+        if a.kind in ("check", "call"):
+            return self._passive(obs)
+        return self._aggressive(obs, round(a.to_bb * obs.big_blind), all_in=a.kind == "jam")
+
+    # ------------------------------------------------------------- postflop
+    def _postflop_action(self, obs: Observation) -> Action | None:
+        if self._solve_street is not obs.street and not self._start_street(obs):
+            return None
+        assert self._solve is not None
+        path = self._replay(obs, obs.street, self._solve)
+        if path is None:
+            return None
+        node = self._solve.node(path)
+        me = self._player(obs, obs.seat)
+        if node["node_type"] != "action" or node["player"] != me:
+            return None
+        strat = self._solve.strategy(path, me, obs.hole_cards)
+        if not strat:
+            return None
+        i = self._sample(strat)
+        kind = node["actions"][i]["kind"]
+        self.stats[f"gto_{obs.street.value}"] += 1
+        if kind == "fold":
+            return Action.check() if obs.legal.can_check else Action.fold()
+        if kind in ("check", "call"):
+            return self._passive(obs)
+        child = path + (("action", i),)
+        to = round(self._solve.street_commit(child, me))
+        all_in = to >= (obs.me.stack + obs.me.street_bet)
+        return self._aggressive(obs, to, all_in=all_in)
+
+    def _start_street(self, obs: Observation) -> bool:
+        board = list(obs.board)
+        pot = obs.pot - sum(p.street_bet for p in obs.players)
+        stack = min(p.stack + p.street_bet for p in obs.players)
+        if obs.street is Street.FLOP:
+            if self._pf is None:
+                return False
+            pf_path = self._pf_path(obs)
+            node = None if pf_path is None else self._pf.node(pf_path)
+            if node is None or node.export is None:
+                return False
+            ranges = (node.export["range_oop"], node.export["range_ip"])
+            shape = self.flop_tree
+        else:
+            prev = self._solve
+            if prev is None or self._solve_street is not _PREV[obs.street]:
+                return False
+            path = self._replay(obs, _PREV[obs.street], prev)
+            if path is None:
+                return False
+            ranges = prev.ranges_after(path + (("card", board[-1]),), board)
+            if ranges is None:
+                return False
+            shape = self.later_tree
+        t = time.monotonic()
+        self._solve = StreetSolve.solve(
+            self.client,
+            board,
+            ranges[0],
+            ranges[1],
+            pot,
+            stack,
+            shape,
+            self.iterations[obs.street],
+            self.target_exploit_pct,
+        )
+        self._solve_street = obs.street
+        self.stats[f"solves_{obs.street.value}"] += 1
+        self.stats[f"solve_seconds_{obs.street.value}"] += time.monotonic() - t
+        return True
+
+    def _replay(self, obs: Observation, street: Street, solve: StreetSolve) -> Path | None:
+        path: Path = ()
+        for rec in obs.actions:
+            if rec.street is not street:
+                continue
+            node = solve.node(path)
+            if node["node_type"] != "action" or node["player"] != self._player(obs, rec.seat):
+                return None
+            i = solve.translate(path, _kind(rec), rec.to_amount, rec.all_in)
+            if i is None:
+                return None
+            path += (("action", i),)
+        return path
+
+    @staticmethod
+    def _player(obs: Observation, seat: int) -> int:
+        """Postflop: 0 = out of position (big blind), 1 = button."""
+        return 1 if seat == obs.button else 0
+
+    # -------------------------------------------------------------- helpers
+    def _sample(self, probs: list[float]) -> int:
+        x, acc = self.rng.random() * sum(probs), 0.0
+        for i, p in enumerate(probs):
+            acc += p
+            if x < acc:
+                return i
+        return max(range(len(probs)), key=lambda i: probs[i])
+
+    @staticmethod
+    def _passive(obs: Observation) -> Action:
+        return Action.call() if obs.legal.call_amount > 0 else Action.check()
+
+    @staticmethod
+    def _aggressive(obs: Observation, to: int, all_in: bool) -> Action:
+        legal = obs.legal
+        if legal.min_raise_to is None:
+            return HeadsUpGtoAgent._passive(obs)
+        to = legal.max_raise_to if all_in else max(legal.min_raise_to, min(to, legal.max_raise_to))
+        return Action(ActionKind.RAISE if legal.facing_bet else ActionKind.BET, to)
+
+    def _fallback(self, obs: Observation) -> Action:
+        eq = equity(obs.hole_cards, obs.board, 1, samples=200, rng=self.rng)
+        legal = obs.legal
+        if legal.call_amount > 0:
+            if eq > 0.8 and legal.min_raise_to is not None:
+                return self._aggressive(obs, legal.min_raise_to + obs.pot, all_in=False)
+            return Action.call() if eq > legal.call_amount / (obs.pot + legal.call_amount) else Action.fold()
+        if eq > 0.65 and legal.min_raise_to is not None:
+            return self._aggressive(obs, max(legal.min_raise_to, obs.pot // 2), all_in=False)
+        return Action.check()
+
+
+def _kind(rec: ActionRecord) -> str:
+    return rec.kind.value

@@ -1,0 +1,269 @@
+"""Client for GTOpen's local HTTP server (gto-server).
+
+GTOpen (Apache-2.0, https://github.com/MatthewPDingle/GTOpen) is the GTO
+solver chosen in Phase 1. It runs as a separate local process; this module
+only speaks its JSON API, so the solver can be upgraded or replaced without
+touching the agents.
+
+Two independent sessions live in one server:
+
+* postflop: heads-up spot from the flop, turn or river (``build_spot``,
+  ``solve``, ``node``);
+* preflop: 2-9 player game (``preflop_build``, ``preflop_solve``,
+  ``preflop_node``, ``preflop_export``).
+
+Each server holds ONE session of each kind. Run one server per worker when
+solving in parallel.
+
+Tested against GTOpen 1.7.1 (commit cb52f9a68). Pin that commit with
+``scripts/build_gtopen.sh``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+PINNED_COMMIT = "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+
+
+class GTOpenError(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------- spots
+@dataclass
+class StreetSizes:
+    """Bet sizes for one player on one street, in percent of the pot."""
+
+    bet: list[float] = field(default_factory=list)
+    raise_: list[float] = field(default_factory=list)
+    donk: list[float] = field(default_factory=list)
+
+    def to_json(self) -> dict[str, str]:
+        fmt = lambda xs: ",".join(f"{x:g}" for x in xs)  # noqa: E731
+        return {"bet": fmt(self.bet), "raise": fmt(self.raise_), "donk": fmt(self.donk)}
+
+
+def default_sizes() -> list[StreetSizes]:
+    """A small tree (one bet size, one raise size per street) for fast solves."""
+    return [StreetSizes([33], [100]), StreetSizes([66], [100]), StreetSizes([75], [100])]
+
+
+@dataclass
+class PostflopSpot:
+    board: str  # e.g. "QsJh2h" (flop), 4 or 5 cards for turn/river spots
+    range_oop: str
+    range_ip: str
+    starting_pot: float
+    effective_stack: float
+    oop: list[StreetSizes] = field(default_factory=default_sizes)
+    ip: list[StreetSizes] = field(default_factory=default_sizes)
+    allin_threshold_pct: float = 85.0
+    add_allin: bool = True
+    max_raises: int = 3
+    rake_pct: float = 0.0
+    rake_cap: float = 0.0
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "board": self.board,
+            "range_oop": self.range_oop,
+            "range_ip": self.range_ip,
+            "starting_pot": self.starting_pot,
+            "effective_stack": self.effective_stack,
+            "rake_pct": self.rake_pct,
+            "rake_cap": self.rake_cap,
+            "allin_threshold": self.allin_threshold_pct,
+            "add_allin": self.add_allin,
+            "max_raises": self.max_raises,
+            "oop": [s.to_json() for s in self.oop],
+            "ip": [s.to_json() for s in self.ip],
+        }
+
+
+@dataclass
+class PreflopGame:
+    """GTOpen preflop game. Amounts are in big blinds."""
+
+    positions: list[str]  # first to act preflop first, e.g. ["UTG", ..., "BTN", "SB", "BB"]
+    stack_bb: float
+    posts: list[float]  # blinds per position, e.g. [0, ..., 0.5, 1]
+    open_raises: list[float] = field(default_factory=lambda: [2.5])
+    raise_mults: list[float] = field(default_factory=lambda: [3.0])
+    limp: bool = False
+    max_raises: int = 4
+    add_allin: bool = True
+    allin_threshold: float = 0.4
+    stacks_bb: list[float] | None = None
+
+    @staticmethod
+    def heads_up(stack_bb: float, **kw: Any) -> PreflopGame:
+        kw.setdefault("limp", True)
+        return PreflopGame(["SB", "BB"], stack_bb, [0.5, 1.0], **kw)
+
+    def to_json(self) -> dict[str, Any]:
+        d = {
+            "positions": self.positions,
+            "stack": self.stack_bb,
+            "posts": self.posts,
+            "limp": self.limp,
+            "open_raises": self.open_raises,
+            "raise_mults": self.raise_mults,
+            "max_raises": self.max_raises,
+            "add_allin": self.add_allin,
+            "allin_threshold": self.allin_threshold,
+        }
+        if self.stacks_bb is not None:
+            d["stacks"] = self.stacks_bb
+        return d
+
+
+# -------------------------------------------------------------------- client
+class GTOpenClient:
+    def __init__(self, base_url: str = "http://127.0.0.1:3737", timeout: float = 600.0) -> None:
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def _call(self, method: str, path: str, body: Any = None) -> Any:
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(
+            self.base + path, data=data, method=method, headers={"content-type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read() or b"null")
+        except urllib.error.HTTPError as e:
+            raise GTOpenError(f"{method} {path}: HTTP {e.code}: {e.read().decode(errors='replace')}") from e
+
+    def version(self) -> dict[str, Any]:
+        return self._call("GET", "/api/version")
+
+    # ---------------------------------------------------------------- postflop
+    def build_spot(self, spot: PostflopSpot) -> dict[str, Any]:
+        return self._call("POST", "/api/spot", spot.to_json())
+
+    def solve(self, max_iterations: int = 1000, target_exploit_pct: float = 0.5, poll: float = 0.05) -> dict:
+        self._call(
+            "POST", "/api/solve", {"max_iterations": max_iterations, "target_exploit_pct": target_exploit_pct}
+        )
+        return self._wait("/api/status", poll)
+
+    def status(self) -> dict[str, Any]:
+        return self._call("GET", "/api/status")
+
+    def node(self, path: list[tuple[str, Any]]) -> dict[str, Any]:
+        """``path``: ("action", index) and ("card", "7c") steps from the root."""
+        steps = [
+            {"type": "action", "index": v} if k == "action" else {"type": "card", "card": v} for k, v in path
+        ]
+        return self._call("POST", "/api/node", {"path": steps})
+
+    # ---------------------------------------------------------------- preflop
+    def preflop_build(self, game: PreflopGame) -> dict[str, Any]:
+        return self._call("POST", "/api/preflop/spot", game.to_json())
+
+    def preflop_solve(self, iterations: int = 3000, target_gap: float = 0.01, poll: float = 0.1) -> dict:
+        self._call("POST", "/api/preflop/solve", {"iterations": iterations, "target_gap": target_gap})
+        return self._wait("/api/preflop/status", poll)
+
+    def preflop_node(self, path: list[int]) -> dict[str, Any]:
+        return self._call("POST", "/api/preflop/node", {"path": path})
+
+    def preflop_export(self, path: list[int]) -> dict[str, Any]:
+        out = self._call("POST", "/api/preflop/export", {"path": path})
+        return out.get("result", out)
+
+    # ---------------------------------------------------------------- helpers
+    def _wait(self, status_path: str, poll: float) -> dict[str, Any]:
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            st = self._call("GET", status_path)
+            if st.get("state") in ("done", "stopped"):
+                if st.get("error"):
+                    raise GTOpenError(st["error"])
+                return st
+            time.sleep(poll)
+        raise GTOpenError(f"solve did not finish within {self.timeout}s")
+
+
+# -------------------------------------------------------------------- server
+def find_binary() -> Path | None:
+    """GTOPEN_BIN, then GTOPEN_DIR/target/release/gto-server, then PATH."""
+    if os.environ.get("GTOPEN_BIN"):
+        return Path(os.environ["GTOPEN_BIN"])
+    if os.environ.get("GTOPEN_DIR"):
+        p = Path(os.environ["GTOPEN_DIR"]) / "target" / "release" / "gto-server"
+        if p.exists():
+            return p
+    found = shutil.which("gto-server")
+    return Path(found) if found else None
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class GTOpenServer:
+    """Starts gto-server on a free local port; use as a context manager.
+
+    The server reads ``web/``, ``cache/`` and model files relative to its
+    working directory, so it runs inside the GTOpen checkout.
+    """
+
+    def __init__(self, binary: str | Path | None = None, threads: int | None = None, port: int | None = None):
+        self.binary = Path(binary) if binary else find_binary()
+        if not self.binary or not self.binary.exists():
+            raise GTOpenError(
+                "gto-server not found: set GTOPEN_DIR or GTOPEN_BIN (see scripts/build_gtopen.sh)"
+            )
+        self.root = self.binary.parent.parent.parent  # <repo>/target/release/gto-server
+        self.port = port or _free_port()
+        self.threads = threads
+        self.proc: subprocess.Popen | None = None
+        self.client = GTOpenClient(f"http://127.0.0.1:{self.port}")
+
+    def start(self, wait: float = 30.0) -> GTOpenClient:
+        env = dict(os.environ, PORT=str(self.port), GTOPEN_HOST="127.0.0.1")
+        if self.threads:
+            env["SOLVER_THREADS"] = str(self.threads)
+        self.proc = subprocess.Popen(
+            [str(self.binary)], cwd=self.root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            try:
+                self.client.version()
+                return self.client
+            except (OSError, GTOpenError):
+                if self.proc.poll() is not None:
+                    raise GTOpenError(f"gto-server exited with code {self.proc.returncode}") from None
+                time.sleep(0.2)
+        self.stop()
+        raise GTOpenError("gto-server did not start")
+
+    def stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.proc = None
+
+    def __enter__(self) -> GTOpenClient:
+        return self.start()
+
+    def __exit__(self, *exc: Any) -> None:
+        self.stop()
