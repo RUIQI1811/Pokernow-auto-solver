@@ -70,6 +70,7 @@ def main() -> None:
                 "seconds": round(time.monotonic() - t, 1),
                 "fallback_share": round(stats.get("fallback", 0) / max(stats.get("decisions", 1), 1), 4),
                 "agent_stats": {k2: round(v, 2) if isinstance(v, float) else v for k2, v in stats.items()},
+                "gto_chips_per_hand": res.results["gto"],  # play order; blocks of 2 = one deck, both seats
             }
             report["matches"].append(row)
             out.write_text(json.dumps(report, indent=2))

@@ -1,0 +1,110 @@
+# Long runs (large simulations, solver runs) for this project run here.
+# Push a branch named runs/<name>; settings come from .github/run/gto-vs-bots.json
+# on that branch. Each opponent x shard is one job (GitHub limit: 6 h per job).
+# A final job merges the shards, writes the table to the run summary and
+# commits all result files to experiments/<date>-<run>/ on the same branch.
+name: long-run
+on:
+  push:
+    branches: ["runs/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: long-run-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  GTOPEN_COMMIT: cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open(".github/run/gto-vs-bots.json"))
+          inc = [{"opponent": o, "shard": s} for o in c["opponents"] for s in c["shards"]]
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  gtopen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/gto-server
+          key: gtopen-${{ env.GTOPEN_COMMIT }}-cpu
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/build_gtopen.sh "$HOME/GTOpen"
+          mkdir -p ~/gto-server/target/release
+          cp "$HOME/GTOpen/target/release/gto-server" ~/gto-server/target/release/
+
+  play:
+    needs: [plan, gtopen]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/gto-server
+          key: gtopen-${{ env.GTOPEN_COMMIT }}-cpu
+          fail-on-cache-miss: true
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e .
+      - name: play
+        env:
+          GTOPEN_DIR: /home/runner/gto-server
+        run: |
+          cfg=.github/run/gto-vs-bots.json
+          get() { python3 -c "import json,sys; print(json.load(open('$cfg'))[sys.argv[1]])" "$1"; }
+          uv run python scripts/gto_vs_bots.py \
+            --opponents "${{ matrix.opponent }}" \
+            --decks "$(get decks_per_shard)" --stack "$(get stack)" \
+            --seed $(( ${{ matrix.shard }} * 1000 )) \
+            --flop-iters "$(get flop_iters)" --turn-iters "$(get turn_iters)" --river-iters "$(get river_iters)" \
+            --threads 4 --tag "${{ matrix.opponent }}-shard${{ matrix.shard }}" --out-dir results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.opponent }}-${{ matrix.shard }}
+          path: results/
+
+  merge:
+    needs: play
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+          merge-multiple: true
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e .
+      - name: merge and commit
+        run: |
+          run="${GITHUB_REF_NAME#runs/}"
+          dir="experiments/$(date -u +%Y%m%d)-${run//\//-}"
+          mkdir -p "$dir/shards"
+          cp downloaded/*.json "$dir/shards/"
+          cp .github/run/gto-vs-bots.json "$dir/settings.json"
+          uv run python scripts/merge_runs.py "$dir"/shards/*.json --out "$dir/summary.json" --markdown "$dir/summary.md"
+          { echo "## GTO vs rule bots ($run)"; echo; cat "$dir/summary.md"; } >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add "$dir"
+          git commit -m "Results of long run $run (workflow run ${{ github.run_id }})"
+          git push

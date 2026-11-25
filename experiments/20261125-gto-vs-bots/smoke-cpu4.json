@@ -45,6 +45,40 @@
         "fallback": 1,
         "fallback_flop": 1
       }
+    },
+    {
+      "opponent": "tag",
+      "gto": {
+        "hands": 20,
+        "net_chips": 171,
+        "bb_per_100": 427.50000000000006,
+        "ci95_bb_per_100": 1876.3929252691185,
+        "std_bb_per_100": 397.13273334583846,
+        "max_drawdown_bb": 119.0,
+        "ci_low": -1448.8929252691185,
+        "ci_high": 2303.8929252691187
+      },
+      "seconds": 261.3,
+      "fallback_share": 0.119,
+      "agent_stats": {
+        "preflop_solves": 1,
+        "solve_seconds_preflop": 0.13,
+        "decisions": 42,
+        "gto_preflop": 14,
+        "solves_flop": 9,
+        "solve_seconds_flop": 236.43,
+        "gto_flop": 13,
+        "solves_turn": 4,
+        "solve_seconds_turn": 17.99,
+        "gto_turn": 5,
+        "solves_river": 3,
+        "solve_seconds_river": 0.51,
+        "gto_river": 5,
+        "fallback": 5,
+        "fallback_flop": 3,
+        "fallback_turn": 1,
+        "fallback_river": 1
+      }
     }
   ]
 }
