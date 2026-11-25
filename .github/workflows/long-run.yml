@@ -62,6 +62,16 @@ jobs:
           path: ~/gto-server
           key: gtopen-${{ env.GTOPEN_COMMIT }}-cpu
           fail-on-cache-miss: true
+      - name: flop library (branch data/flop-library, if it exists)
+        if: hashFiles('.github/run/gto-vs-bots.json') != ''
+        run: |
+          use=$(python3 -c "import json; print(json.load(open('.github/run/gto-vs-bots.json')).get('flop_library', False))")
+          if [ "$use" = "True" ] && git ls-remote --exit-code origin refs/heads/data/flop-library >/dev/null; then
+            git fetch --depth 1 origin data/flop-library
+            git worktree add flop_library FETCH_HEAD
+            echo "FLOP_LIBRARY_ARG=--flop-library flop_library" >> "$GITHUB_ENV"
+            echo "flop library: $(find flop_library -name '*.npz' | wc -l) flops"
+          fi
       - uses: astral-sh/setup-uv@v5
       - run: uv venv -p 3.12 && uv pip install -e .
       - name: play
@@ -75,7 +85,7 @@ jobs:
             --decks "$(get decks_per_shard)" --stack "$(get stack)" \
             --seed $(( ${{ matrix.shard }} * 1000 )) \
             --flop-iters "$(get flop_iters)" --turn-iters "$(get turn_iters)" --river-iters "$(get river_iters)" \
-            --threads 4 --tag "${{ matrix.opponent }}-shard${{ matrix.shard }}" --out-dir results
+            --threads 4 --tag "${{ matrix.opponent }}-shard${{ matrix.shard }}" --out-dir results $FLOP_LIBRARY_ARG
       - uses: actions/upload-artifact@v4
         if: always()
         with:
