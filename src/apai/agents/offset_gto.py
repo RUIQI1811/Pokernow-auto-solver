@@ -14,7 +14,7 @@ comes in. Nothing hidden is used: not the opponent's cards, not his internal str
 What gets locked, per street solve:
 
 * flop: the opponent's flop decisions (later streets are re-solved anyway);
-* turn: his turn decisions and his river decisions on ``later_cards`` river cards;
+* turn: his turn decisions and his river decisions on ``later_cards`` river cards (0: none);
 * river: all his decisions.
 """
 
@@ -112,7 +112,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         trust: float = 0.5,
         name: str = "offset",
         offset_streets: tuple[Street, ...] = (Street.FLOP, Street.TURN, Street.RIVER),
-        later_cards: int | None = 8,
+        later_cards: int | None = 0,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -143,7 +143,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             1 - me,
             self._preflop_aggressor(obs),
             max_cards=self.later_cards,
-            streets=_LOCK_STREETS[obs.street],
+            # later_cards=0: lock this street only (the next street re-solves with its own lock)
+            streets={obs.street.value} if self.later_cards == 0 else _LOCK_STREETS[obs.street],
         )
         rep = apply_locks(self.client, nodes, targets, check=0)
         if rep.locked:

@@ -49,7 +49,9 @@ def main() -> None:
     ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
-    ap.add_argument("--later-cards", type=int, default=8, help="offset: river cards locked in a turn solve")
+    ap.add_argument(
+        "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
+    )
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
