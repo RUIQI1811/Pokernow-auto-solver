@@ -1,0 +1,92 @@
+{
+  "settings": {
+    "players": "120",
+    "truth_hands": "3000",
+    "hands": "800",
+    "switch_at": "300",
+    "null_hands": "1000",
+    "components": "6",
+    "half_life": "200",
+    "seed": "1",
+    "workers": "4",
+    "tag": "shift-hu-120",
+    "out_dir": "None"
+  },
+  "statistics": [
+    "afq_flop",
+    "afq_river",
+    "afq_turn",
+    "big_bet",
+    "cbet_flop",
+    "cbet_turn",
+    "check_raise_flop",
+    "check_raise_turn",
+    "defend@BB",
+    "fold_to_3bet@BTN",
+    "fold_to_cbet_flop",
+    "fold_to_cbet_turn",
+    "four_bet@BTN",
+    "iso@BB",
+    "limp@BTN",
+    "open@BTN",
+    "three_bet@BB",
+    "wsd",
+    "wtsd"
+  ],
+  "threshold": 0.5284594068789028,
+  "variants": {
+    "no forgetting": {
+      "false_alarms_per_1000_hands": 0.0,
+      "detected_share": 0.0,
+      "median_delay_hands": null,
+      "mean_abs_error_after_switch": {
+        "50": 0.18474109244068712,
+        "100": 0.16403490796849632,
+        "200": 0.1402035484252186,
+        "400": 0.10414166407213572,
+        "500": 0.09088583913606064
+      },
+      "mean_abs_error_stayers_end": 0.03210288303880115
+    },
+    "forgetting (half-life 200)": {
+      "false_alarms_per_1000_hands": 0.0,
+      "detected_share": 0.0,
+      "median_delay_hands": null,
+      "mean_abs_error_after_switch": {
+        "50": 0.17383247145458366,
+        "100": 0.14599152565077775,
+        "200": 0.09803377767640788,
+        "400": 0.05506291276602378,
+        "500": 0.04582498244096873
+      },
+      "mean_abs_error_stayers_end": 0.03728704834927645
+    },
+    "change detection": {
+      "false_alarms_per_1000_hands": 0.8181818181818182,
+      "detected_share": 1.0,
+      "median_delay_hands": 50.0,
+      "mean_abs_error_after_switch": {
+        "50": 0.15006149142252181,
+        "100": 0.09388379831846044,
+        "200": 0.040046522229268966,
+        "400": 0.03476611978570115,
+        "500": 0.03290750847621789
+      },
+      "mean_abs_error_stayers_end": 0.03635089812412689
+    },
+    "both": {
+      "false_alarms_per_1000_hands": 1.2424242424242424,
+      "detected_share": 1.0,
+      "median_delay_hands": 50.0,
+      "mean_abs_error_after_switch": {
+        "50": 0.14186407706073761,
+        "100": 0.09085627454603644,
+        "200": 0.039756699666876755,
+        "400": 0.03633721876527262,
+        "500": 0.03524382739198468
+      },
+      "mean_abs_error_stayers_end": 0.04016311200748991
+    }
+  },
+  "seconds": 674.6
+}

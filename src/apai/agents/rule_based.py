@@ -9,6 +9,7 @@ we can check whether a model recovers them from public hand histories.
 
 from __future__ import annotations
 
+import dataclasses
 import random
 from dataclasses import dataclass
 
@@ -32,6 +33,23 @@ class Archetype:
     looseness: float  # call when equity + looseness >= pot odds
     bluff: float  # probability of betting with weak hands when checked to
     bet_fraction: float  # bet size as a fraction of the pot
+    # v2 behaviour (defaults reproduce the original bots exactly)
+    ref_players: int = 0  # >0: preflop fractions are for this table size and widen at smaller tables
+    fold_pressure: float = 1.0  # call a bet only when equity + looseness >= pot odds * fold_pressure
+
+    def preflop(self, field: str, n_players: int) -> float:
+        """Preflop range fraction adjusted to the table size.
+
+        With fewer opponents the chance that nobody holds a better hand grows, so
+        ranges widen: the top f at a ``ref_players`` table becomes the top
+        1 - (1 - f) ** ((ref / n) ** 1.5) at an n-player table (6-max top 17% is
+        about top 62% heads-up). The 1.5 power was set by hand so heads-up VPIP
+        lands near typical heads-up values; it is a modelling choice, not theory.
+        """
+        f = getattr(self, field)
+        if self.ref_players <= 0 or n_players >= self.ref_players:
+            return f
+        return 1 - (1 - f) ** ((self.ref_players / n_players) ** 1.5)
 
 
 ARCHETYPES: dict[str, Archetype] = {
@@ -45,6 +63,13 @@ ARCHETYPES: dict[str, Archetype] = {
         Archetype("passive", 0.05, 0.12, 0.15, 0.015, 0.05, 0.01, 0.70, 0.90, 0.02, 0.02, 0.5),
     ]
 }
+# v2: ranges follow the table size and players fold to bets. Fold pressure was tuned so that
+# heads-up Fold to C-Bet lands near common tracker values for each style (see docs/phase4).
+_FOLD_PRESSURE = {"nit": 1.7, "tag": 1.4, "lag": 1.3, "station": 1.7, "maniac": 1.3, "passive": 1.7}
+for _name, _p in _FOLD_PRESSURE.items():
+    ARCHETYPES[f"{_name}_v2"] = dataclasses.replace(
+        ARCHETYPES[_name], name=f"{_name}_v2", ref_players=6, fold_pressure=_p
+    )
 ARCHETYPES["tight_passive"] = ARCHETYPES["passive"]
 ARCHETYPES["calling_station"] = ARCHETYPES["station"]
 
@@ -80,7 +105,8 @@ class RuleAgent:
 
     # -------------------------------------------------------------- preflop
     def _preflop(self, obs: Observation) -> Action:
-        s, bb = self.style, obs.big_blind
+        style, bb = self.style, obs.big_blind
+        s = _Ranges(style, len(obs.players))
         p = preflop_percentile(*obs.hole_cards)
         pre = [a for a in obs.actions if a.street is Street.PREFLOP]
         raises = [a for a in pre if a.kind is ActionKind.RAISE]
@@ -118,6 +144,14 @@ class RuleAgent:
         pot_odds = legal.call_amount / (pot + legal.call_amount)
         if eq >= s.raise_equity:
             return self._raise_to(obs, top * 2.5 + (pot - sum(pl.street_bet for pl in obs.players)) * 0.3)
-        if eq + s.looseness >= pot_odds:
+        if eq + s.looseness >= pot_odds * s.fold_pressure:
             return Action.call()
         return Action.fold()
+
+
+class _Ranges:
+    """Preflop fractions of an archetype at a given table size."""
+
+    def __init__(self, style: Archetype, n_players: int):
+        for f in ("open_raise", "limp", "call_raise", "three_bet", "call_3bet", "four_bet"):
+            setattr(self, f, style.preflop(f, n_players))

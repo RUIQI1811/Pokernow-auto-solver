@@ -9,6 +9,7 @@ dependencies = [
     "phevaluator>=0.6",
     "numpy>=1.26",
     "duckdb>=1.0",
+    "scipy>=1.11",
 ]
 
 [project.optional-dependencies]
@@ -31,9 +32,13 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
+extend-exclude = ["src/apai/data/_livetracker"]  # vendored unchanged (MIT)
 line-length = 110
 target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apai"]
