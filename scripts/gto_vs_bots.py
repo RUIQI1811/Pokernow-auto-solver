@@ -1,0 +1,86 @@
+"""Heads-up duplicate matches: baseline GTO agent vs each rule-based archetype.
+
+Every deck is played twice with seats swapped, so card luck cancels. One
+GTOpen server is started per run (or pass --gtopen-url). Results and the
+agent's solve statistics go to experiments/<date>-gto-vs-bots/<tag>.json.
+
+  python scripts/gto_vs_bots.py --decks 20 --flop-iters 20 --tag smoke
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import time
+from contextlib import nullcontext
+from pathlib import Path
+
+from apai.agents import make_agent
+from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.core.types import Street
+from apai.env import TableConfig
+from apai.eval import run_match
+from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--opponents", default="nit,tag,lag,station,maniac,passive")
+    ap.add_argument("--decks", type=int, default=20, help="decks per opponent; each is played twice")
+    ap.add_argument("--stack", type=int, default=200, help="starting stack in chips (blinds 1/2)")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--flop-iters", type=int, default=60)
+    ap.add_argument("--turn-iters", type=int, default=200)
+    ap.add_argument("--river-iters", type=int, default=300)
+    ap.add_argument("--threads", type=int, default=None)
+    ap.add_argument("--gtopen-url", default=None)
+    ap.add_argument("--tag", default="run")
+    ap.add_argument("--out-dir", type=Path, default=None)
+    args = ap.parse_args()
+
+    iters = {Street.FLOP: args.flop_iters, Street.TURN: args.turn_iters, Street.RIVER: args.river_iters}
+    out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-gto-vs-bots"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{args.tag}.json"
+    report = {
+        "settings": {**vars(args), "out_dir": str(out_dir), "gtopen_commit": PINNED_COMMIT},
+        "matches": [],
+    }
+
+    server = (
+        nullcontext(GTOpenClient(args.gtopen_url)) if args.gtopen_url else GTOpenServer(threads=args.threads)
+    )
+    with server as client:
+        for k, name in enumerate(args.opponents.split(",")):
+            gto = HeadsUpGtoAgent(client, name="gto", seed=args.seed + k, iterations=iters)
+            opp = make_agent(name, name=name, seed=args.seed + 100 + k)
+            t = time.monotonic()
+            res = run_match(
+                [gto, opp],
+                TableConfig(n_players=2, starting_stack=args.stack),
+                args.decks,
+                seed=args.seed + k,
+            )
+            s = res.summaries["gto"].to_dict()
+            stats = dict(gto.stats)
+            row = {
+                "opponent": name,
+                "gto": s,
+                "seconds": round(time.monotonic() - t, 1),
+                "fallback_share": round(stats.get("fallback", 0) / max(stats.get("decisions", 1), 1), 4),
+                "agent_stats": {k2: round(v, 2) if isinstance(v, float) else v for k2, v in stats.items()},
+                "gto_chips_per_hand": res.results["gto"],  # play order; blocks of 2 = one deck, both seats
+            }
+            report["matches"].append(row)
+            out.write_text(json.dumps(report, indent=2))
+            print(
+                f"{name:8s} {s['bb_per_100']:+8.1f} bb/100  95% CI ±{s['ci95_bb_per_100']:.1f}  "
+                f"hands {s['hands']}  fallback {row['fallback_share']:.1%}  {row['seconds']:.0f}s",
+                flush=True,
+            )
+    print("wrote", out)
+
+
+if __name__ == "__main__":
+    main()

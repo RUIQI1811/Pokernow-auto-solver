@@ -1,0 +1,302 @@
+{
+  "settings": {
+    "bet": [
+      50,
+      100
+    ],
+    "raise": [
+      100
+    ],
+    "accuracy_pct": 0.3
+  },
+  "spots": [
+    {
+      "board": "Qs,Jh,2h,8d,3c",
+      "pot": 50,
+      "stack": 200,
+      "gtopen": {
+        "iteration": 100,
+        "exploit_pct": 0.2233279330355744,
+        "seconds": 0.1
+      },
+      "texassolver": {
+        "seconds": 5.5,
+        "log": "Total exploitability 0.27962494 precent"
+      },
+      "oop_root": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "freq_gtopen": {
+          "BET 25": 0.1276,
+          "BET 50": 0.0026,
+          "CHECK": 0.8697,
+          "BET 200": 0.0001
+        },
+        "freq_texassolver": {
+          "BET 25": 0.1077,
+          "BET 50": 0.0102,
+          "CHECK": 0.8817,
+          "BET 200": 0.0004
+        },
+        "max_freq_diff": 0.0199,
+        "mean_combo_tv_distance": 0.0329,
+        "combos": 292
+      },
+      "ip_after_check": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "freq_gtopen": {
+          "BET 25": 0.2067,
+          "BET 50": 0.2564,
+          "CHECK": 0.536,
+          "BET 200": 0.0009
+        },
+        "freq_texassolver": {
+          "BET 25": 0.2702,
+          "BET 50": 0.1979,
+          "CHECK": 0.5306,
+          "BET 200": 0.0013
+        },
+        "max_freq_diff": 0.0635,
+        "mean_combo_tv_distance": 0.0732,
+        "combos": 213
+      }
+    },
+    {
+      "board": "Ks,7d,2c,2h,Ts",
+      "pot": 60,
+      "stack": 150,
+      "gtopen": {
+        "iteration": 80,
+        "exploit_pct": 0.19989792968941436,
+        "seconds": 0.1
+      },
+      "texassolver": {
+        "seconds": 4.6,
+        "log": "Total exploitability 0.22383253 precent"
+      },
+      "oop_root": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 30",
+          "BET 60",
+          "BET 150"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 30",
+          "BET 60",
+          "BET 150"
+        ],
+        "freq_gtopen": {
+          "BET 30": 0.0657,
+          "CHECK": 0.9328,
+          "BET 150": 0.0002,
+          "BET 60": 0.0013
+        },
+        "freq_texassolver": {
+          "BET 30": 0.0426,
+          "CHECK": 0.9568,
+          "BET 150": 0.0001,
+          "BET 60": 0.0005
+        },
+        "max_freq_diff": 0.024,
+        "mean_combo_tv_distance": 0.0265,
+        "combos": 293
+      },
+      "ip_after_check": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 30",
+          "BET 60",
+          "BET 150"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 30",
+          "BET 60",
+          "BET 150"
+        ],
+        "freq_gtopen": {
+          "BET 30": 0.0506,
+          "CHECK": 0.5624,
+          "BET 150": 0.2254,
+          "BET 60": 0.1617
+        },
+        "freq_texassolver": {
+          "BET 30": 0.0502,
+          "CHECK": 0.5627,
+          "BET 150": 0.2292,
+          "BET 60": 0.1579
+        },
+        "max_freq_diff": 0.0038,
+        "mean_combo_tv_distance": 0.0523,
+        "combos": 218
+      }
+    },
+    {
+      "board": "9h,8h,4c,Ah,5s",
+      "pot": 40,
+      "stack": 160,
+      "gtopen": {
+        "iteration": 100,
+        "exploit_pct": 0.2770126151228458,
+        "seconds": 0.1
+      },
+      "texassolver": {
+        "seconds": 4.7,
+        "log": "Total exploitability 0.20385683 precent"
+      },
+      "oop_root": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 20",
+          "BET 40",
+          "BET 160"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 20",
+          "BET 40",
+          "BET 160"
+        ],
+        "freq_gtopen": {
+          "CHECK": 0.8443,
+          "BET 160": 0.0219,
+          "BET 40": 0.0533,
+          "BET 20": 0.0806
+        },
+        "freq_texassolver": {
+          "CHECK": 0.8556,
+          "BET 160": 0.029,
+          "BET 40": 0.0517,
+          "BET 20": 0.0637
+        },
+        "max_freq_diff": 0.0169,
+        "mean_combo_tv_distance": 0.0478,
+        "combos": 295
+      },
+      "ip_after_check": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 20",
+          "BET 40",
+          "BET 160"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 20",
+          "BET 40",
+          "BET 160"
+        ],
+        "freq_gtopen": {
+          "CHECK": 0.569,
+          "BET 160": 0.0236,
+          "BET 40": 0.1964,
+          "BET 20": 0.211
+        },
+        "freq_texassolver": {
+          "CHECK": 0.5453,
+          "BET 160": 0.0198,
+          "BET 40": 0.1601,
+          "BET 20": 0.2748
+        },
+        "max_freq_diff": 0.0637,
+        "mean_combo_tv_distance": 0.0929,
+        "combos": 199
+      }
+    },
+    {
+      "board": "Qs,Jh,2h,8d",
+      "pot": 50,
+      "stack": 200,
+      "gtopen": {
+        "iteration": 140,
+        "exploit_pct": 0.23951258939279452,
+        "seconds": 2.3
+      },
+      "texassolver": {
+        "seconds": 6.6,
+        "log": "Total exploitability 0.27922678 precent"
+      },
+      "oop_root": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "freq_gtopen": {
+          "BET 25": 0.015,
+          "BET 50": 0.0159,
+          "CHECK": 0.9691,
+          "BET 200": 0.0
+        },
+        "freq_texassolver": {
+          "BET 25": 0.0482,
+          "BET 50": 0.0071,
+          "CHECK": 0.9447,
+          "BET 200": 0.0
+        },
+        "max_freq_diff": 0.0332,
+        "mean_combo_tv_distance": 0.0416,
+        "combos": 299
+      },
+      "ip_after_check": {
+        "actions_gtopen": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "actions_texassolver": [
+          "CHECK",
+          "BET 25",
+          "BET 50",
+          "BET 200"
+        ],
+        "freq_gtopen": {
+          "BET 25": 0.2127,
+          "BET 50": 0.2713,
+          "CHECK": 0.5159,
+          "BET 200": 0.0001
+        },
+        "freq_texassolver": {
+          "BET 25": 0.2174,
+          "BET 50": 0.2709,
+          "CHECK": 0.5117,
+          "BET 200": 0.0
+        },
+        "max_freq_diff": 0.0048,
+        "mean_combo_tv_distance": 0.0957,
+        "combos": 216
+      }
+    }
+  ]
+}

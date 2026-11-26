@@ -1,0 +1,283 @@
+{
+  "inputs": [
+    "experiments/20261125-gto-baseline-1/shards/lag-shard0.json",
+    "experiments/20261125-gto-baseline-1/shards/maniac-shard0.json",
+    "experiments/20261125-gto-baseline-1/shards/nit-shard0.json",
+    "experiments/20261125-gto-baseline-1/shards/passive-shard0.json",
+    "experiments/20261125-gto-baseline-1/shards/station-shard0.json",
+    "experiments/20261125-gto-baseline-1/shards/tag-shard0.json"
+  ],
+  "settings": [
+    {
+      "opponents": "lag",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "lag-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    },
+    {
+      "opponents": "maniac",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "maniac-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    },
+    {
+      "opponents": "nit",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "nit-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    },
+    {
+      "opponents": "passive",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "passive-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    },
+    {
+      "opponents": "station",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "station-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    },
+    {
+      "opponents": "tag",
+      "decks": 40,
+      "stack": 200,
+      "seed": 0,
+      "flop_iters": 30,
+      "turn_iters": 150,
+      "river_iters": 300,
+      "threads": 4,
+      "gtopen_url": null,
+      "tag": "tag-shard0",
+      "out_dir": "results",
+      "gtopen_commit": "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
+    }
+  ],
+  "summary": [
+    {
+      "opponent": "lag",
+      "gto": {
+        "hands": 80,
+        "net_chips": 879,
+        "bb_per_100": 549.375,
+        "ci95_bb_per_100": 488.6647761456854,
+        "std_bb_per_100": 325.43203392187996,
+        "max_drawdown_bb": 203.0,
+        "ci_low": 60.71022385431462,
+        "ci_high": 1038.0397761456854
+      },
+      "fallback_share": 0.0123,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 35.34,
+        "decisions": 162.0,
+        "gto_preflop": 70.0,
+        "solves_flop": 33.0,
+        "solve_seconds_flop": 1731.55,
+        "gto_flop": 42.0,
+        "solves_turn": 24.0,
+        "solve_seconds_turn": 190.7,
+        "gto_turn": 29.0,
+        "solves_river": 14.0,
+        "solve_seconds_river": 0.91,
+        "gto_river": 19.0,
+        "fallback": 2.0,
+        "fallback_flop": 2.0
+      }
+    },
+    {
+      "opponent": "maniac",
+      "gto": {
+        "hands": 80,
+        "net_chips": 1164,
+        "bb_per_100": 727.5,
+        "ci95_bb_per_100": 670.1035097999069,
+        "std_bb_per_100": 382.7828647144322,
+        "max_drawdown_bb": 100.0,
+        "ci_low": 57.396490200093126,
+        "ci_high": 1397.603509799907
+      },
+      "fallback_share": 0.0419,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 41.03,
+        "decisions": 215.0,
+        "gto_preflop": 83.0,
+        "solves_flop": 43.0,
+        "solve_seconds_flop": 2916.24,
+        "gto_flop": 57.0,
+        "solves_turn": 30.0,
+        "solve_seconds_turn": 293.45,
+        "gto_turn": 39.0,
+        "solves_river": 19.0,
+        "solve_seconds_river": 1.15,
+        "gto_river": 27.0,
+        "fallback": 9.0,
+        "fallback_flop": 6.0,
+        "fallback_turn": 2.0,
+        "fallback_river": 1.0
+      }
+    },
+    {
+      "opponent": "nit",
+      "gto": {
+        "hands": 80,
+        "net_chips": -221,
+        "bb_per_100": -138.125,
+        "ci95_bb_per_100": 451.007490397034,
+        "std_bb_per_100": 204.9640965009003,
+        "max_drawdown_bb": 239.0,
+        "ci_low": -589.132490397034,
+        "ci_high": 312.882490397034
+      },
+      "fallback_share": 0.0079,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 53.71,
+        "decisions": 127.0,
+        "gto_preflop": 54.0,
+        "solves_flop": 26.0,
+        "solve_seconds_flop": 2443.6,
+        "gto_flop": 29.0,
+        "solves_turn": 23.0,
+        "solve_seconds_turn": 438.23,
+        "gto_turn": 25.0,
+        "solves_river": 16.0,
+        "solve_seconds_river": 2.39,
+        "gto_river": 18.0,
+        "fallback": 1.0,
+        "fallback_flop": 1.0
+      }
+    },
+    {
+      "opponent": "passive",
+      "gto": {
+        "hands": 80,
+        "net_chips": -375,
+        "bb_per_100": -234.375,
+        "ci95_bb_per_100": 469.80704398052393,
+        "std_bb_per_100": 234.55262256722807,
+        "max_drawdown_bb": 300.5,
+        "ci_low": -704.182043980524,
+        "ci_high": 235.43204398052393
+      },
+      "fallback_share": 0.0,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 34.5,
+        "decisions": 144.0,
+        "gto_preflop": 55.0,
+        "solves_flop": 33.0,
+        "solve_seconds_flop": 1893.72,
+        "gto_flop": 34.0,
+        "solves_turn": 29.0,
+        "solve_seconds_turn": 355.59,
+        "gto_turn": 31.0,
+        "solves_river": 22.0,
+        "solve_seconds_river": 1.87,
+        "gto_river": 24.0
+      }
+    },
+    {
+      "opponent": "station",
+      "gto": {
+        "hands": 80,
+        "net_chips": 361,
+        "bb_per_100": 225.625,
+        "ci95_bb_per_100": 513.297488951058,
+        "std_bb_per_100": 250.3111908142252,
+        "max_drawdown_bb": 160.0,
+        "ci_low": -287.67248895105797,
+        "ci_high": 738.922488951058
+      },
+      "fallback_share": 0.0,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 41.68,
+        "decisions": 201.0,
+        "gto_preflop": 62.0,
+        "solves_flop": 45.0,
+        "solve_seconds_flop": 3440.92,
+        "gto_flop": 51.0,
+        "solves_turn": 43.0,
+        "solve_seconds_turn": 639.97,
+        "gto_turn": 49.0,
+        "solves_river": 35.0,
+        "solve_seconds_river": 4.06,
+        "gto_river": 39.0
+      }
+    },
+    {
+      "opponent": "tag",
+      "gto": {
+        "hands": 80,
+        "net_chips": -32,
+        "bb_per_100": -20.0,
+        "ci95_bb_per_100": 361.6070951765898,
+        "std_bb_per_100": 240.13656452163457,
+        "max_drawdown_bb": 195.0,
+        "ci_low": -381.6070951765898,
+        "ci_high": 341.6070951765898
+      },
+      "fallback_share": 0.0211,
+      "agent_stats": {
+        "preflop_solves": 1.0,
+        "solve_seconds_preflop": 32.81,
+        "decisions": 142.0,
+        "gto_preflop": 59.0,
+        "solves_flop": 29.0,
+        "solve_seconds_flop": 1560.24,
+        "gto_flop": 32.0,
+        "solves_turn": 24.0,
+        "solve_seconds_turn": 246.2,
+        "gto_turn": 28.0,
+        "solves_river": 18.0,
+        "solve_seconds_river": 1.64,
+        "gto_river": 20.0,
+        "fallback": 3.0,
+        "fallback_flop": 2.0,
+        "fallback_turn": 1.0
+      }
+    }
+  ]
+}
