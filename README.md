@@ -30,7 +30,7 @@ apai sim --players 6 --decks 300 --agents tag,lag,nit,station,maniac,passive
 
 ## 验证
 
-- `pytest`：36 个测试（其中 5 个需要 GTOpen，见 Phase 3 文档），包括翻牌库的花色不变性和与实时求解一致，包括边池、单挑位置、可复现发牌、观测中无他人底牌、规则机器人风格差异，
+- `pytest`：36 个测试（其中 5 个需要 GTOpen，见 Phase 3 文档），包括翻牌库的花色不变性及其与实时求解的一致性、边池、单挑位置、可复现发牌、观测中无他人底牌、规则机器人风格差异，
   以及与 OpenSpiel `universal_poker`（ACPC 规则）的差分测试：2/3/6/9 人桌、随机 200–1000 筹码，
   每种桌型 300 手收益一致（平分底池时 ACPC 按分数分配、PokerKit 按整筹码分配，差值小于 1 个筹码/底池）。
 - `scripts/soak.py`：随机对局长测，筹码守恒 0 错误。2026-11-25 结果：6 人桌 10 万手（224 手/秒）、
