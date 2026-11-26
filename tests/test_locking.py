@@ -25,3 +25,13 @@ def test_range_freqs_spreads_evenly_when_the_solver_never_bets():
 def test_range_freqs_refuses_targets_with_no_legal_mass():
     with pytest.raises(ValueError):
         range_freqs(["fold", "call"], np.array([0.5, 0.5]), np.array([0.0, 0.0, 1.0]))
+
+
+def test_spread_takes_cards_across_the_deck():
+    from apai.solvers.locking import spread
+
+    cards = [f"{r}{s}" for r in "23456789TJQKA" for s in "cdhs"]
+    assert spread(cards, None) == cards and spread(cards, 60) == cards
+    got = spread(cards, 4)
+    assert len(got) == 4 and len(set(got)) == 4
+    assert {c[0] for c in got} == {"3", "6", "T", "K"}  # not just the deuces

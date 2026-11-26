@@ -32,7 +32,7 @@ from apai.features.roles import RoleCounts
 from apai.modeling.population import BASES, play_stream
 from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenServer, PostflopSpot, PreflopGame
-from apai.solvers.locking import lock_villain
+from apai.solvers.locking import apply_locks, villain_nodes
 from apai.solvers.postflop import FLOP_TREE
 from apai.solvers.preflop import PreflopSolution
 
@@ -143,13 +143,20 @@ def main() -> None:
         for flop in args.flops.split(","):
             for villain in (0, 1):
                 hero = 1 - villain
+                # the tree is the same for every read and trust: walk it once per spot
+                solve_s = fresh(flop)
+                gto_vs_gto = ev(c, hero)[0]
+                t = time.monotonic()
+                nodes = villain_nodes(c, villain, aggressor, max_cards=args.max_cards)
+                walk_s = time.monotonic() - t
+                print(f"{flop} villain {villain}: {len(nodes)} nodes walked in {walk_s:.0f}s", flush=True)
                 for style in reads:
                     targets = make_targets(reads[style])
-                    for trust in trusts:
-                        solve_s = fresh(flop)
-                        gto_vs_gto = ev(c, hero)[0]
+                    for k, trust in enumerate(trusts):
+                        if k or style != next(iter(reads)):
+                            solve_s = fresh(flop)
                         t = time.monotonic()
-                        rep = lock_villain(c, villain, aggressor, targets, max_cards=args.max_cards)
+                        rep = apply_locks(c, nodes, targets, check=10 if k == 0 else 0)
                         lock_s = time.monotonic() - t
                         gto_vs_read = ev(c, hero)[0]
                         c._call("POST", "/api/trust", {"trust": None if trust >= 1 else trust})
@@ -174,6 +181,7 @@ def main() -> None:
                             "cells": {"/".join(k): v for k, v in rep.cells.items()},
                             "seconds": {
                                 "solve": round(solve_s, 1),
+                                "walk": round(walk_s, 1),
                                 "lock": round(lock_s, 1),
                                 "resolve": round(resolve_s, 1),
                             },

@@ -76,35 +76,42 @@ def _steps(path: tuple) -> list[dict]:
     return [{"type": "action", "index": v} if k == "action" else {"type": "card", "card": v} for k, v in path]
 
 
-def lock_villain(
+def spread(cards: list[str], k: int | None) -> list[str]:
+    """``k`` cards spread evenly over ``cards`` (all of them for None). GTOpen lists cards
+    in rank order, so taking the first ``k`` would only ever deal low cards."""
+    if not k or k >= len(cards):
+        return list(cards)
+    return [cards[(2 * i + 1) * len(cards) // (2 * k)] for i in range(k)]
+
+
+@dataclass
+class VillainNode:
+    path: tuple
+    kinds: list[str]
+    current: np.ndarray  # solved reach-weighted action frequencies when walked
+    cell: tuple[str, str, str]  # (street, role, situation)
+
+
+def villain_nodes(
     client: GTOpenClient,
     villain: int,
     preflop_aggressor: int | None,
-    targets: Targets,
     max_cards: int | None = None,
-    mode: str = "fit",
-    weight: float = 1.0,
-) -> LockReport:
-    """Walk the solved spot and lock every decision of ``villain`` (0 OOP, 1 IP).
+    streets: set[str] | None = None,
+) -> list[VillainNode]:
+    """Every decision of ``villain`` (0 OOP, 1 IP) in the solved spot, with its cell.
 
-    ``preflop_aggressor``: the player (0 / 1) who raised last preflop, None for a limped pot.
-    ``max_cards``: follow only this many cards at each chance node (for quick tests; the
-    other runouts stay unlocked).
-    ``mode``: ``fit`` (default) moves the hands that lose the least EV by switching, so a
-    villain who folds more folds his weakest hands; ``range`` scales every hand evenly, which
-    makes him fold strong hands too and overstates what can be won.
-    ``weight``: how far to move from the solved strategy toward the read, per node:
-    target = weight * read + (1 - weight) * solved. 1 locks the read itself (maximum exploit,
-    and the most exploitable hero); smaller values are the safety dial. GTOpen's own trust
-    dial (``/api/trust``, restricted Nash response) acts on locks labelled ``profile:``,
-    which these are, so it is the better safety dial: at trust p the villain plays the
-    read with probability p and is otherwise free to answer the hero.
+    The walk reads every node once, which costs a subtree EV pass per node in GTOpen, so
+    it is the slow part of locking: walk once per spot and reuse the list for every
+    read (style) and trust level, with :func:`apply_locks`.
+
+    ``max_cards``: follow only this many cards (spread over the deck) at each chance node.
+    ``streets``: only these streets' decisions (others are left free).
     """
-    rep = LockReport()
     role = (
         "limped" if preflop_aggressor is None else "aggressor" if villain == preflop_aggressor else "caller"
     )
-    achieved: dict[tuple, list] = {}
+    out: list[VillainNode] = []
 
     def visit(path: tuple, street: int, raises: int, aggr_acted: bool) -> None:
         raw = client._call("POST", "/api/node", {"path": _steps(path)})
@@ -112,8 +119,7 @@ def lock_villain(
         if kind == "terminal":
             return
         if kind == "chance":
-            cards = raw.get("available_cards") or []
-            for card in cards[:max_cards] if max_cards else cards:
+            for card in spread(raw.get("available_cards") or [], max_cards):
                 visit(path + (("card", card),), street + 1, 0, False)
             return
         player = raw["player"]
@@ -129,37 +135,8 @@ def lock_villain(
             else:
                 situation = "no_bet"
             cell = (STREETS[st], role, situation)
-            target = targets(*cell)
-            cur = node_freqs(raw, player)
-            if target is not None and weight < 1.0:
-                solved = np.zeros(3)
-                for k, f in zip(kinds, cur, strict=True):
-                    solved[_LABEL[k]] += f
-                target = weight * np.asarray(target, float) + (1 - weight) * solved
-            if target is None:
-                client._call("POST", "/api/lock", {"path": _steps(path), "mode": {"kind": "freeze"}})
-                rep.frozen += 1
-            else:
-                freqs = range_freqs(kinds, cur, target)
-                client._call(
-                    "POST",
-                    "/api/lock",
-                    {
-                        "path": _steps(path),
-                        "mode": {"kind": mode, "freqs": freqs},
-                        # the "profile:" prefix makes GTOpen's trust dial (restricted Nash
-                        # response) treat this lock as a read on the villain
-                        "label": f"profile: apai {'/'.join(cell)}",
-                    },
-                )
-                rep.locked += 1
-                after = node_freqs(client._call("POST", "/api/node", {"path": _steps(path)}), player)
-                grp = np.zeros(3)
-                for k, f in zip(kinds, after, strict=True):
-                    grp[_LABEL[k]] += f
-                a = achieved.setdefault(cell, [np.asarray(target, float), [], 0])
-                a[1].append(grp)
-                a[2] += 1
+            if streets is None or cell[0] in streets:
+                out.append(VillainNode(path, kinds, node_freqs(raw, player), cell))
         for i, k in enumerate(kinds):
             r = raises + (1 if _LABEL[k] == AGGRESSIVE else 0)
             acted = aggr_acted or (preflop_aggressor is not None and player == preflop_aggressor)
@@ -167,10 +144,84 @@ def lock_villain(
 
     root = client._call("POST", "/api/node", {"path": []})
     visit((), root["street"], 0, False)
+    return out
+
+
+def apply_locks(
+    client: GTOpenClient,
+    nodes: list[VillainNode],
+    targets: Targets,
+    mode: str = "fit",
+    weight: float = 1.0,
+    check: int = 10,
+) -> LockReport:
+    """Lock each node of ``nodes`` (from :func:`villain_nodes`) to its cell's read.
+
+    ``mode``: ``fit`` (default) moves the hands that lose the least EV by switching, so a
+    villain who folds more folds his weakest hands; ``range`` scales every hand evenly, which
+    makes him fold strong hands too and overstates what can be won.
+    ``weight``: how far to move from the solved strategy toward the read, per node:
+    target = weight * read + (1 - weight) * solved. 1 locks the read itself; GTOpen's trust
+    dial (``/api/trust``, restricted Nash response) acts on locks labelled ``profile:``,
+    which these are, and is the better safety dial: at trust p the villain plays the read
+    with probability p and is otherwise free to answer the hero.
+    ``check``: read back the achieved frequencies at up to this many nodes per cell (each
+    read-back costs a node walk; 0 skips the check).
+    A node whose cell has no read is frozen as solved.
+    """
+    rep = LockReport()
+    achieved: dict[tuple, list] = {}
+    for nd in nodes:
+        target = targets(*nd.cell)
+        if target is not None and weight < 1.0:
+            solved = np.zeros(3)
+            for k, f in zip(nd.kinds, nd.current, strict=True):
+                solved[_LABEL[k]] += f
+            target = weight * np.asarray(target, float) + (1 - weight) * solved
+        if target is None:
+            client._call("POST", "/api/lock", {"path": _steps(nd.path), "mode": {"kind": "freeze"}})
+            rep.frozen += 1
+            continue
+        client._call(
+            "POST",
+            "/api/lock",
+            {
+                "path": _steps(nd.path),
+                "mode": {"kind": mode, "freqs": range_freqs(nd.kinds, nd.current, target)},
+                # the "profile:" prefix makes GTOpen's trust dial (restricted Nash
+                # response) treat this lock as a read on the villain
+                "label": f"profile: apai {'/'.join(nd.cell)}",
+            },
+        )
+        rep.locked += 1
+        a = achieved.setdefault(nd.cell, [np.asarray(target, float), [], 0])
+        a[2] += 1
+        if len(a[1]) < check:
+            raw = client._call("POST", "/api/node", {"path": _steps(nd.path)})
+            grp = np.zeros(3)
+            for k, f in zip(nd.kinds, node_freqs(raw, raw["player"]), strict=True):
+                grp[_LABEL[k]] += f
+            a[1].append(grp)
     for cell, (target, grps, n) in achieved.items():
         rep.cells[cell] = {
             "target": target.round(3).tolist(),
-            "achieved": np.mean(grps, 0).round(3).tolist(),
+            "achieved": np.mean(grps, 0).round(3).tolist() if grps else None,
             "nodes": n,
         }
     return rep
+
+
+def lock_villain(
+    client: GTOpenClient,
+    villain: int,
+    preflop_aggressor: int | None,
+    targets: Targets,
+    max_cards: int | None = None,
+    mode: str = "fit",
+    weight: float = 1.0,
+    check: int = 10,
+) -> LockReport:
+    """Walk the solved spot and lock every decision of ``villain`` (0 OOP, 1 IP) to its read:
+    :func:`villain_nodes` then :func:`apply_locks`."""
+    nodes = villain_nodes(client, villain, preflop_aggressor, max_cards)
+    return apply_locks(client, nodes, targets, mode, weight, check)
