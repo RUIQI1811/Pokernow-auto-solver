@@ -21,6 +21,7 @@ from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
+from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 
 
@@ -35,6 +36,9 @@ def main() -> None:
     ap.add_argument("--river-iters", type=int, default=300)
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--gtopen-url", default=None)
+    ap.add_argument(
+        "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
+    )
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
@@ -44,7 +48,11 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{args.tag}.json"
     report = {
-        "settings": {**vars(args), "out_dir": str(out_dir), "gtopen_commit": PINNED_COMMIT},
+        "settings": {
+            **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+            "out_dir": str(out_dir),
+            "gtopen_commit": PINNED_COMMIT,
+        },
         "matches": [],
     }
 
@@ -53,7 +61,13 @@ def main() -> None:
     )
     with server as client:
         for k, name in enumerate(args.opponents.split(",")):
-            gto = HeadsUpGtoAgent(client, name="gto", seed=args.seed + k, iterations=iters)
+            gto = HeadsUpGtoAgent(
+                client,
+                name="gto",
+                seed=args.seed + k,
+                iterations=iters,
+                flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
+            )
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
             t = time.monotonic()
             res = run_match(

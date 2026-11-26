@@ -25,6 +25,7 @@ from collections import Counter
 
 from apai.agents.hand_strength import equity
 from apai.core.types import Action, ActionKind, ActionRecord, Observation, Street
+from apai.solvers.flop_library import FlopLibrary, LibraryStreet
 from apai.solvers.gtopen import GTOpenClient, PreflopGame
 from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, Path, StreetSolve, TreeShape
 from apai.solvers.preflop import PreflopSolution
@@ -43,6 +44,7 @@ class HeadsUpGtoAgent:
         stack_bucket_bb: float = 10.0,
         preflop_game: dict | None = None,
         flop_tree: TreeShape = FLOP_TREE,
+        flop_library: FlopLibrary | None = None,
         later_tree: TreeShape = TURN_RIVER_TREE,
         iterations: dict[Street, int] | None = None,
         target_exploit_pct: float = 0.5,
@@ -53,6 +55,7 @@ class HeadsUpGtoAgent:
         self.stack_bucket_bb = stack_bucket_bb
         self.preflop_game = preflop_game or {}
         self.flop_tree = flop_tree
+        self.flop_library = flop_library
         self.later_tree = later_tree
         self.iterations = {Street.FLOP: 60, Street.TURN: 200, Street.RIVER: 300, **(iterations or {})}
         self.target_exploit_pct = target_exploit_pct
@@ -60,7 +63,7 @@ class HeadsUpGtoAgent:
         self._preflop: dict[float, PreflopSolution] = {}
         self._hand_id: str | None = None
         self._pf: PreflopSolution | None = None
-        self._solve: StreetSolve | None = None
+        self._solve: StreetSolve | LibraryStreet | None = None
         self._solve_street: Street | None = None
         self._broken = False
 
@@ -174,6 +177,15 @@ class HeadsUpGtoAgent:
             node = None if pf_path is None else self._pf.node(pf_path)
             if node is None or node.export is None:
                 return False
+            if self.flop_library is not None:
+                line = "-".join(map(str, pf_path))
+                stored = self.flop_library.lookup(line, self._pf.game.stack_bb, board)
+                if stored is not None:
+                    stored.pot = pot
+                    self._solve, self._solve_street = stored, obs.street
+                    self.stats["flop_library_hits"] += 1
+                    return True
+                self.stats["flop_library_misses"] += 1
             ranges = (node.export["range_oop"], node.export["range_ip"])
             shape = self.flop_tree
         else:
@@ -204,7 +216,7 @@ class HeadsUpGtoAgent:
         self.stats[f"solve_seconds_{obs.street.value}"] += time.monotonic() - t
         return True
 
-    def _replay(self, obs: Observation, street: Street, solve: StreetSolve) -> Path | None:
+    def _replay(self, obs: Observation, street: Street, solve: StreetSolve | LibraryStreet) -> Path | None:
         path: Path = ()
         for rec in obs.actions:
             if rec.street is not street:
