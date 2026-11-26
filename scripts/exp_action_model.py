@@ -187,6 +187,24 @@ def main() -> None:
                 for r, v in row.items()
             )
         )
+    best_name = f"mixture {args.components} + own counts"
+    report["paired_vs_best_model"] = {}
+    print(f"\n{best_name} minus each other model (log loss, 95% CI over test players)")
+    for name in models:
+        if name == best_name:
+            continue
+        row = {}
+        for lo, hi in RANGES:
+            a = np.array([range_mean(per_player[best_name][i], lo, hi) for i in test])
+            b = np.array([range_mean(per_player[name][i], lo, hi) for i in test])
+            keep = ~np.isnan(a) & ~np.isnan(b)
+            d = a[keep] - b[keep]
+            se = d.std(ddof=1) / np.sqrt(len(d))
+            row[f"{lo}-{hi}"] = [float(d.mean()), float(d.mean() - 1.96 * se), float(d.mean() + 1.96 * se)]
+        report["paired_vs_best_model"][name] = row
+        print(
+            f"{name:32s}" + "".join(f"  {r}: {v[0]:+.3f} [{v[1]:+.3f}, {v[2]:+.3f}]" for r, v in row.items())
+        )
     report["seconds"] = round(time.monotonic() - t0, 1)
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-opponent-model-proto"
     out_dir.mkdir(parents=True, exist_ok=True)
