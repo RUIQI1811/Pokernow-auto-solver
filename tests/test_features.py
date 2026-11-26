@@ -145,3 +145,20 @@ def test_mixture_prior_uses_one_stat_to_sharpen_another():
     post = prior.posterior(np.array([30, 0]), np.array([50, 0]))
     assert post[1][0] == pytest.approx(0.4, abs=0.05)
     assert post[1][1] < 0.4 < post[1][2]
+
+
+def test_opponent_model_detects_a_style_change_and_not_noise():
+    from apai.modeling import OpponentModel
+
+    prior, _ = fit_mixture(np.array([[10, 50], [40, 20], [12, 48], [38, 22]]), np.full((4, 2), 100), 2)
+    rng = np.random.default_rng(3)
+    calm = OpponentModel(prior, ["a", "b"], threshold=8.0)
+    shift = OpponentModel(prior, ["a", "b"], threshold=8.0)
+    for h in range(600):
+        calm.add_counts("p", rng.binomial(1, [0.1, 0.5]).astype(float), np.ones(2))
+        p = [0.1, 0.5] if h < 300 else [0.4, 0.2]
+        shift.add_counts("p", rng.binomial(1, p).astype(float), np.ones(2))
+    assert calm.players["p"].changes == []
+    assert shift.players["p"].changes and 300 < shift.players["p"].changes[0] <= 400
+    prof = shift.profile("p")
+    assert abs(prof.stats["a"][0] - 0.4) < 0.1 and prof.hands == 600

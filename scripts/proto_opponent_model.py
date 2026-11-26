@@ -18,87 +18,27 @@ compared with raw frequencies. Heads-up, 100bb, public hand histories only.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import datetime as dt
 import gzip
 import json
-import random
 import time
 from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
 
-from apai.agents import ARCHETYPES, RuleAgent
-from apai.env import TableConfig
-from apai.env.table import Table
-from apai.features import hand_events
 from apai.modeling import MixturePrior, fit_beta_binomial, fit_mixture, posterior
+from apai.modeling.population import BASES, make_population, play_stream
+from apai.modeling.population import counts as population_counts
 
-BASES = ["nit", "tag", "lag", "station", "maniac", "passive"]
-PREFLOP = ["open_raise", "limp", "call_raise", "three_bet", "call_3bet", "four_bet"]
 CHECKPOINTS = [20, 50, 100, 200, 500]
-SEGMENT = 50  # hands against one opponent before switching
-
-
-def make_population(n: int, seed: int, suffix: str = "") -> list[dict]:
-    rng = random.Random(seed)
-    pop = []
-    for i in range(n):
-        base = BASES[i % len(BASES)]
-        a = ARCHETYPES[base + suffix]
-        ch = {f: min(0.95, getattr(a, f) * rng.lognormvariate(0, 0.3)) for f in PREFLOP}
-        ch["three_bet"] = min(ch["three_bet"], ch["call_raise"])
-        ch["four_bet"] = min(ch["four_bet"], ch["call_3bet"])
-        ch["bluff"] = min(0.9, a.bluff * rng.lognormvariate(0, 0.3))
-        ch["looseness"] = a.looseness + rng.gauss(0, 0.04)
-        ch["value_equity"] = a.value_equity + rng.gauss(0, 0.04)
-        if a.ref_players:
-            ch["fold_pressure"] = a.fold_pressure * rng.lognormvariate(0, 0.15)
-        style = dataclasses.replace(a, name=f"p{i:03d}", **ch)
-        pop.append({"id": i, "base": base, "style": dataclasses.asdict(style)})
-    return pop
-
-
-def play_stream(args: tuple) -> dict:
-    """Hands of player ``i`` against random population members; returns per-hand stat events."""
-    i, pop, hands, seed = args
-    rng = random.Random(seed)
-    from apai.agents.rule_based import Archetype
-
-    styles = [Archetype(**p["style"]) for p in pop]
-    table = Table(TableConfig(n_players=2, starting_stack=200))
-    me = RuleAgent(styles[i], name="me", seed=seed)
-    stream = []  # per hand: {stat: [hits, chances]}
-    h = 0
-    while h < hands:
-        j = rng.choice([k for k in range(len(pop)) if k != i])
-        opp = RuleAgent(styles[j], name="opp", seed=seed + 7919 * (h + 1))
-        for _ in range(min(SEGMENT, hands - h)):
-            seats = [me, opp] if h % 2 == 0 else [opp, me]
-            hist = table.play_hand(seats, deck_seed=seed * 100_003 + h, button=0)
-            ev: dict[str, list[int]] = {}
-            for e in hand_events(hist.public_view()):
-                if e.player == "me":
-                    c = ev.setdefault(e.stat, [0, 0])
-                    c[0] += e.hit
-                    c[1] += 1
-            stream.append(ev)
-            h += 1
-    return {"id": i, "stream": stream}
 
 
 STATS: list[str] = []  # filled in main() from the training pool
 
 
-def counts(stream: list[dict], upto: int | None = None) -> dict[str, tuple[int, int]]:
-    out: dict[str, list[int]] = {}
-    for d in stream[:upto]:
-        for stat, (k, n) in d.items():
-            c = out.setdefault(stat, [0, 0])
-            c[0] += k
-            c[1] += n
-    return {stat: (c[0], c[1]) for stat, c in out.items()}
+def counts(stream, upto: int | None = None):
+    return population_counts(stream, 0, upto)
 
 
 def evaluate(prior_fn, truth, obs, train, test, base_of) -> dict:
