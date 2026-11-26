@@ -7,7 +7,7 @@
 > 所有自动化只在本地模拟或明确授权的测试桌上运行。系统不提供对真人牌局的实时辅助，
 > 决策模块拿不到任何其他玩家的未公开底牌。
 
-## 当前进度：Phase 3（基线 GTO，单挑）
+## 当前进度：Phase 3 完成（基线 GTO，单挑），下一步 Phase 4（对手建模）
 
 | 模块 | 位置 | 状态 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 | Backtesting / 评估 | `src/apai/eval/` | 座位轮转的双重发牌（duplicate）对局；BB/100、95% 置信区间、标准差、最大回撤 |
 | Historical Database | `src/apai/storage/duckdb_store.py` | 手牌、座位、动作三张表写入 DuckDB |
 | GTO Solver | `src/apai/solvers/` | GTOpen 本地服务的客户端；翻前解、单街求解、动作翻译、范围收窄 |
-| 基线 GTO 智能体 | `src/apai/agents/gto_hu.py` | 单挑：翻前查表，翻后每条街按真实底池重新求解 |
+| 基线 GTO 智能体 | `src/apai/agents/gto_hu.py` | 单挑：翻前查表，翻牌查 GPU 预算的翻牌库，转牌、河牌按真实底池重新求解 |
 
 ## 快速开始
 
@@ -30,7 +30,7 @@ apai sim --players 6 --decks 300 --agents tag,lag,nit,station,maniac,passive
 
 ## 验证
 
-- `pytest`：31 个测试（其中 3 个需要 GTOpen，见 Phase 3 文档），包括边池、单挑位置、可复现发牌、观测中无他人底牌、规则机器人风格差异，
+- `pytest`：36 个测试（其中 5 个需要 GTOpen，见 Phase 3 文档），包括翻牌库的花色不变性和与实时求解一致，包括边池、单挑位置、可复现发牌、观测中无他人底牌、规则机器人风格差异，
   以及与 OpenSpiel `universal_poker`（ACPC 规则）的差分测试：2/3/6/9 人桌、随机 200–1000 筹码，
   每种桌型 300 手收益一致（平分底池时 ACPC 按分数分配、PokerKit 按整筹码分配，差值小于 1 个筹码/底池）。
 - `scripts/soak.py`：随机对局长测，筹码守恒 0 错误。2026-11-25 结果：6 人桌 10 万手（224 手/秒）、
