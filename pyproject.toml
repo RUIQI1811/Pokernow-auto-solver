@@ -32,6 +32,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
+extend-exclude = ["src/apai/data/_livetracker"]  # vendored unchanged (MIT)
 line-length = 110
 target-version = "py311"
 
