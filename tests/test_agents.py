@@ -52,3 +52,14 @@ def test_archetypes_play_legally_with_deep_uneven_stacks_and_differ():
 
 def test_all_archetypes_registered():
     assert {"nit", "tag", "lag", "station", "maniac", "passive"} <= set(ARCHETYPES)
+
+
+def test_v2_archetypes_widen_heads_up_and_fold_to_bets():
+    from apai.agents.rule_based import ARCHETYPES
+
+    old, new = ARCHETYPES["tag"], ARCHETYPES["tag_v2"]
+    assert old.preflop("open_raise", 2) == old.open_raise  # original bots unchanged
+    assert new.preflop("open_raise", 6) == new.open_raise
+    assert new.preflop("open_raise", 9) == new.open_raise
+    assert 0.5 < new.preflop("open_raise", 2) < 0.7
+    assert {f"{n}_v2" for n in ["nit", "tag", "lag", "station", "maniac", "passive"]} <= set(ARCHETYPES)

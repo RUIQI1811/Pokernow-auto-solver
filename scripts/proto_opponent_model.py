@@ -41,18 +41,20 @@ CHECKPOINTS = [20, 50, 100, 200, 500]
 SEGMENT = 50  # hands against one opponent before switching
 
 
-def make_population(n: int, seed: int) -> list[dict]:
+def make_population(n: int, seed: int, suffix: str = "") -> list[dict]:
     rng = random.Random(seed)
     pop = []
     for i in range(n):
         base = BASES[i % len(BASES)]
-        a = ARCHETYPES[base]
+        a = ARCHETYPES[base + suffix]
         ch = {f: min(0.95, getattr(a, f) * rng.lognormvariate(0, 0.3)) for f in PREFLOP}
         ch["three_bet"] = min(ch["three_bet"], ch["call_raise"])
         ch["four_bet"] = min(ch["four_bet"], ch["call_3bet"])
         ch["bluff"] = min(0.9, a.bluff * rng.lognormvariate(0, 0.3))
         ch["looseness"] = a.looseness + rng.gauss(0, 0.04)
         ch["value_equity"] = a.value_equity + rng.gauss(0, 0.04)
+        if a.ref_players:
+            ch["fold_pressure"] = a.fold_pressure * rng.lognormvariate(0, 0.15)
         style = dataclasses.replace(a, name=f"p{i:03d}", **ch)
         pop.append({"id": i, "base": base, "style": dataclasses.asdict(style)})
     return pop
@@ -154,13 +156,14 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--components", default="1,3,6,9")
+    ap.add_argument("--bots", choices=["v1", "v2"], default="v2", help="v1: original rule bots")
     ap.add_argument("--tag", default="proto")
     ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--cache", type=Path, default=None, help="reuse simulated streams from this file")
     args = ap.parse_args()
 
     t0 = time.monotonic()
-    pop = make_population(args.players, args.seed)
+    pop = make_population(args.players, args.seed, "" if args.bots == "v1" else "_v2")
     if args.cache and args.cache.exists():
         cached = json.loads(gzip.decompress(args.cache.read_bytes()))
         truth_streams, obs = cached["truth"], {int(i): v for i, v in cached["obs"].items()}
