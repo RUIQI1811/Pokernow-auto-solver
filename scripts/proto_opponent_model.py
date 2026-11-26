@@ -32,7 +32,7 @@ import numpy as np
 from apai.agents import ARCHETYPES, RuleAgent
 from apai.env import TableConfig
 from apai.env.table import Table
-from apai.features import STATS, hand_events
+from apai.features import hand_events
 from apai.modeling import MixturePrior, fit_beta_binomial, fit_mixture, posterior
 
 BASES = ["nit", "tag", "lag", "station", "maniac", "passive"]
@@ -69,7 +69,7 @@ def play_stream(args: tuple) -> dict:
     styles = [Archetype(**p["style"]) for p in pop]
     table = Table(TableConfig(n_players=2, starting_stack=200))
     me = RuleAgent(styles[i], name="me", seed=seed)
-    stream = []  # per hand: {stat: hit}
+    stream = []  # per hand: {stat: [hits, chances]}
     h = 0
     while h < hands:
         j = rng.choice([k for k in range(len(pop)) if k != i])
@@ -77,24 +77,34 @@ def play_stream(args: tuple) -> dict:
         for _ in range(min(SEGMENT, hands - h)):
             seats = [me, opp] if h % 2 == 0 else [opp, me]
             hist = table.play_hand(seats, deck_seed=seed * 100_003 + h, button=0)
-            ev = {e.stat: e.hit for e in hand_events(hist.public_view()) if e.player == "me"}
+            ev: dict[str, list[int]] = {}
+            for e in hand_events(hist.public_view()):
+                if e.player == "me":
+                    c = ev.setdefault(e.stat, [0, 0])
+                    c[0] += e.hit
+                    c[1] += 1
             stream.append(ev)
             h += 1
     return {"id": i, "stream": stream}
 
 
+STATS: list[str] = []  # filled in main() from the training pool
+
+
 def counts(stream: list[dict], upto: int | None = None) -> dict[str, tuple[int, int]]:
-    out = {}
-    for s in STATS:
-        evs = [d[s] for d in stream[:upto] if s in d]
-        out[s] = (sum(evs), len(evs))
-    return out
+    out: dict[str, list[int]] = {}
+    for d in stream[:upto]:
+        for stat, (k, n) in d.items():
+            c = out.setdefault(stat, [0, 0])
+            c[0] += k
+            c[1] += n
+    return {stat: (c[0], c[1]) for stat, c in out.items()}
 
 
 def evaluate(prior_fn, truth, obs, train, test, base_of) -> dict:
     """RMSE, interval coverage and style accuracy of one prior family at each checkpoint."""
-    K = np.array([[truth[i][s][0] for s in STATS] for i in train], float)
-    N = np.array([[truth[i][s][1] for s in STATS] for i in train], float)
+    K = np.array([[truth[i].get(s, (0, 0))[0] for s in STATS] for i in train], float)
+    N = np.array([[truth[i].get(s, (0, 0))[1] for s in STATS] for i in train], float)
     prior = prior_fn(K, N)
     style_of = None
     if isinstance(prior, MixturePrior):
@@ -110,12 +120,12 @@ def evaluate(prior_fn, truth, obs, train, test, base_of) -> dict:
         correct = []
         for i in test:
             c = counts(obs[i], cp)
-            k = np.array([c[s][0] for s in STATS], float)
-            n = np.array([c[s][1] for s in STATS], float)
+            k = np.array([c.get(s, (0, 0))[0] for s in STATS], float)
+            n = np.array([c.get(s, (0, 0))[1] for s in STATS], float)
             post = prior_post(prior, k, n)
             for j, s in enumerate(STATS):
-                tk, tn = truth[i][s]
-                if tn == 0:
+                tk, tn = truth[i].get(s, (0, 0))
+                if tn < 30:  # truth itself too uncertain to score against
                     continue
                 pt = tk / tn
                 mean, lo, hi = post[j]
@@ -178,6 +188,19 @@ def main() -> None:
         if args.cache:
             args.cache.write_bytes(gzip.compress(json.dumps({"truth": truth_streams, "obs": obs}).encode()))
     truth = {i: counts(st) for i, st in truth_streams.items()}
+    ids0 = [i for i in range(args.players) if (i // len(BASES)) % 2 == 0]
+    STATS[:] = sorted(
+        {s for i in ids0 for s, (_, n) in truth[i].items() if n > 0}
+        - {
+            s
+            for s in {x for i in ids0 for x in truth[i]}
+            if np.median([truth[i].get(s, (0, 0))[1] for i in ids0]) < 30
+        }
+    )
+    # vpip@ / pfr@ are sums of the finer open / limp / defend / 3-bet counts; feeding both would
+    # count the same decisions twice in a model that treats statistics as independent
+    STATS[:] = [s for s in STATS if not s.startswith(("vpip@", "pfr@"))]
+    print(f"{len(STATS)} statistics: {', '.join(STATS)}")
     ids = list(range(args.players))
     # alternate blocks of len(BASES) players, so every base style is in both pools
     train = [i for i in ids if (i // len(BASES)) % 2 == 0]
@@ -190,21 +213,37 @@ def main() -> None:
     report = {"settings": {k: str(v) for k, v in vars(args).items()}, "results": {}}
     for name, fn in families.items():
         report["results"][name] = evaluate(fn, truth, obs, train, test, base_of)
-    report["truth"] = {str(i): {"base": base_of[i], **{s: list(truth[i][s]) for s in STATS}} for i in ids}
+    report["statistics"] = list(STATS)
+    report["truth"] = {
+        str(i): {"base": base_of[i], **{s: list(truth[i].get(s, (0, 0))) for s in STATS}} for i in ids
+    }
     report["seconds"] = round(time.monotonic() - t0, 1)
 
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-opponent-model-proto"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"{args.tag}.json").write_text(json.dumps(report, indent=2))
+    print("\nmean over statistics: RMSE model / RMSE raw frequency, and 95% coverage (truth-noise adjusted)")
+    print(f"{'model':>7}" + "".join(f"{cp:>16}" for cp in CHECKPOINTS))
+    for name, res in report["results"].items():
+        cells = []
+        for cp in CHECKPOINTS:
+            scored = [s for s in STATS if res[cp][s]["rmse_raw"] > 0.005]  # skip near-constant stats
+            ratio = np.mean([res[cp][s]["rmse"] / res[cp][s]["rmse_raw"] for s in scored])
+            cov = np.mean([res[cp][s]["coverage95_adj"] for s in STATS])
+            cells.append(f"{ratio:.2f} ({cov:.2f})")
+        print(f"{name:>7}" + "".join(f"{c:>16}" for c in cells))
+    best = max(
+        report["results"], key=lambda m: report["results"][m][CHECKPOINTS[-1]].get("style_accuracy", 0)
+    )
+    print(f"\nper statistic, {best}: RMSE (coverage) / raw RMSE")
     for s in STATS:
-        print(f"\n{s}: RMSE (coverage95 adj)   raw-frequency RMSE in the beta row")
-        print(f"{'model':>7}" + "".join(f"{cp:>15}" for cp in CHECKPOINTS))
-        for name, res in report["results"].items():
-            cells = [f"{res[cp][s]['rmse']:.3f} ({res[cp][s]['coverage95_adj']:.2f})" for cp in CHECKPOINTS]
-            print(f"{name:>7}" + "".join(f"{c:>15}" for c in cells))
+        r = report["results"][best]
         print(
-            f"{'raw':>7}"
-            + "".join(f"{report['results']['beta'][cp][s]['rmse_raw']:>15.3f}" for cp in CHECKPOINTS)
+            f"{s:>22}"
+            + "".join(
+                f"{r[cp][s]['rmse']:>8.3f} ({r[cp][s]['coverage95_adj']:.2f})/{r[cp][s]['rmse_raw']:.3f}"
+                for cp in CHECKPOINTS
+            )
         )
     print("\nstyle accuracy")
     for name, res in report["results"].items():

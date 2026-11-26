@@ -50,13 +50,18 @@ def test_three_way_open_three_bet_and_cbet_fold():
         ],
     )
     ev = _ev(h)
-    assert ev[("btn", "vpip")] and ev[("btn", "pfr")]
-    assert ev[("sb", "three_bet")] is True
-    assert ("bb", "three_bet") not in ev  # BB faced two raises: a 4-bet spot, not a 3-bet one
-    assert ("btn", "three_bet") not in ev  # the opener never faces exactly one raise from someone else
-    assert ev[("bb", "vpip")] is False and ev[("bb", "pfr")] is False
-    assert ev[("btn", "fold_to_cbet")] is True
-    assert ("sb", "fold_to_cbet") not in ev
+    assert ev[("btn", "open@BTN")] and not ev[("btn", "limp@BTN")]
+    assert ev[("btn", "vpip@BTN")] and ev[("btn", "pfr@BTN")]
+    assert ev[("sb", "three_bet@SB")] and ev[("sb", "defend@SB")]
+    assert ev[("bb", "four_bet@BB")] is False  # BB faced two raises: a 4-bet spot
+    assert ("bb", "three_bet@BB") not in ev
+    assert ev[("btn", "fold_to_3bet@BTN")] is False and ev[("btn", "four_bet@BTN")] is False
+    assert ev[("bb", "vpip@BB")] is False and ev[("bb", "pfr@BB")] is False
+    assert ev[("sb", "cbet_flop")] is True
+    assert ev[("btn", "fold_to_cbet_flop")] is True
+    assert ev[("btn", "afq_flop")] is False and ev[("sb", "afq_flop")] is True
+    assert ("sb", "fold_to_cbet_flop") not in ev
+    assert ev[("btn", "wtsd")] is False and ev[("sb", "wtsd")] is False  # nobody reached showdown
 
 
 def test_heads_up_limp_check_and_no_cbet_events():
@@ -73,12 +78,14 @@ def test_heads_up_limp_check_and_no_cbet_events():
         ],
     )
     ev = _ev(h)
-    assert ev[("a", "vpip")] is True and ev[("a", "pfr")] is False
-    assert ev[("b", "vpip")] is False  # checking the big blind is not voluntary
-    assert not any(stat in ("three_bet", "fold_to_cbet") for _, stat in ev)
+    assert ev[("a", "vpip@BTN")] is True and ev[("a", "pfr@BTN")] is False
+    assert ev[("a", "limp@BTN")] is True and ev[("a", "open@BTN")] is False
+    assert ev[("b", "iso@BB")] is False  # checked behind the limp
+    assert ev[("b", "vpip@BB")] is False  # checking the big blind is not voluntary
+    assert not any(stat.startswith(("three_bet", "cbet", "fold_to_cbet")) for _, stat in ev)
 
 
-def test_raise_over_cbet_is_not_a_fold_and_ends_the_spot():
+def test_raise_over_cbet_check_raise_and_bet_size():
     h = _hand(
         ["a", "b", "c"],
         [
@@ -96,9 +103,10 @@ def test_raise_over_cbet_is_not_a_fold_and_ends_the_spot():
         ],
     )
     ev = _ev(h)
-    assert ev[("b", "fold_to_cbet")] is False
-    assert ("c", "fold_to_cbet") not in ev
-    assert ev[("b", "three_bet")] is False and ev[("c", "three_bet")] is False
+    assert ev[("b", "fold_to_cbet_flop")] is False
+    assert ("c", "fold_to_cbet_flop") not in ev
+    assert ev[("b", "three_bet@SB")] is False and ev[("c", "three_bet@BB")] is False
+    assert ev[("b", "check_raise_flop")] is True and ev[("c", "check_raise_flop")] is False
 
 
 def test_refuses_hidden_hole_cards():

@@ -1,3 +1,3 @@
-from apai.features.events import STATS, StatEvent, hand_events
+from apai.features.events import StatEvent, hand_events, positions
 
-__all__ = ["STATS", "StatEvent", "hand_events"]
+__all__ = ["StatEvent", "hand_events", "positions"]
