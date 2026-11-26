@@ -5,6 +5,11 @@ GTOpen server is started per run (or pass --gtopen-url). Results and the
 agent's solve statistics go to experiments/<date>-gto-vs-bots/<tag>.json.
 
   python scripts/gto_vs_bots.py --decks 20 --flop-iters 20 --tag smoke
+
+``--agent offset`` plays the offset GTO agent instead (Phase 5): GTO re-solved each street
+against a read on the opponent taken only from the public histories of this match,
+refreshed every ``--refresh`` hands. Same ``--seed`` = same decks, so the two arms pair up
+deck by deck.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from pathlib import Path
 
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
@@ -39,6 +45,11 @@ def main() -> None:
     ap.add_argument(
         "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
     )
+    ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
+    ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
+    ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
+    ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
+    ap.add_argument("--later-cards", type=int, default=8, help="offset: river cards locked in a turn solve")
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
@@ -61,13 +72,25 @@ def main() -> None:
     )
     with server as client:
         for k, name in enumerate(args.opponents.split(",")):
-            gto = HeadsUpGtoAgent(
-                client,
+            common = dict(
                 name="gto",
                 seed=args.seed + k,
                 iterations=iters,
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
             )
+            tracker = None
+            if args.agent == "offset":
+                tracker = ReadTracker(name, refresh=args.refresh)
+                gto = OffsetGtoAgent(
+                    client,
+                    tracker,
+                    trust=args.trust,
+                    offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
+                    later_cards=args.later_cards,
+                    **common,
+                )
+            else:
+                gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
             t = time.monotonic()
             res = run_match(
@@ -75,6 +98,7 @@ def main() -> None:
                 TableConfig(n_players=2, starting_stack=args.stack),
                 args.decks,
                 seed=args.seed + k,
+                on_hand=tracker.observe if tracker else None,
             )
             s = res.summaries["gto"].to_dict()
             stats = dict(gto.stats)
@@ -86,6 +110,8 @@ def main() -> None:
                 "agent_stats": {k2: round(v, 2) if isinstance(v, float) else v for k2, v in stats.items()},
                 "gto_chips_per_hand": res.results["gto"],  # play order; blocks of 2 = one deck, both seats
             }
+            if tracker:
+                row["read"] = {"refreshes": tracker.version, "counts": tracker.summary()}
             report["matches"].append(row)
             out.write_text(json.dumps(report, indent=2))
             print(

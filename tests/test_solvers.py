@@ -133,3 +133,30 @@ def test_gto_agent_plays_heads_up_hands(client):
         )
     assert gto.stats["decisions"] > 0
     assert gto.stats["gto_preflop"] > 0
+
+
+def test_offset_agent_locks_and_resolves(client):
+    from apai.agents import CallingAgent
+    from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+    from apai.core.types import Street
+    from apai.env import TableConfig
+    from apai.env.table import Table
+    from apai.features.roles import RoleCounts
+
+    tracker = ReadTracker("caller", refresh=1000, min_chances=5)
+    # a read that the opponent never bets and never folds
+    tracker._cells = {
+        ("postflop", role, sit): RoleCounts([0, 30, 0])
+        for role in ("aggressor", "caller", "limped")
+        for sit in ("no_bet", "donk", "probe", "facing_bet")
+    }
+    agent = OffsetGtoAgent(
+        client, tracker, trust=0.5, iterations={Street.FLOP: 5, Street.TURN: 30, Street.RIVER: 50}
+    )
+    table = Table(TableConfig(n_players=2, starting_stack=200))
+    for k in range(4):
+        table.play_hand(
+            [agent, CallingAgent("caller")] if k % 2 else [CallingAgent("caller"), agent], deck_seed=k
+        )
+    assert agent.stats["offset_locked_nodes"] > 0
+    assert sum(agent.stats[f"offset_{s}"] for s in ("flop", "turn", "river")) > 0

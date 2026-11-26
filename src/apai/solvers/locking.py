@@ -106,7 +106,8 @@ def villain_nodes(
     read (style) and trust level, with :func:`apply_locks`.
 
     ``max_cards``: follow only this many cards (spread over the deck) at each chance node.
-    ``streets``: only these streets' decisions (others are left free).
+    ``streets``: only these streets' decisions (others are left free; the walk stops at a
+    chance node when no later street is wanted).
     """
     role = (
         "limped" if preflop_aggressor is None else "aggressor" if villain == preflop_aggressor else "caller"
@@ -119,6 +120,8 @@ def villain_nodes(
         if kind == "terminal":
             return
         if kind == "chance":
+            if streets is not None and not any(s in streets for s in STREETS[street + 1 :]):
+                return  # nothing left to lock below this card
             for card in spread(raw.get("available_cards") or [], max_cards):
                 visit(path + (("card", card),), street + 1, 0, False)
             return

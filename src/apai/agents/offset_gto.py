@@ -1,0 +1,166 @@
+"""Heads-up offset GTO: the GTO agent, re-solved against a read on its opponent.
+
+Every street starts like :class:`~apai.agents.gto_hu.HeadsUpGtoAgent` (a GTO solve of the
+real spot). When there is a read on the opponent, the agent then locks the opponent's
+decisions in that solve to the read (:mod:`apai.solvers.locking`) and re-solves only
+itself, with GTOpen's trust dial (restricted Nash response) as the safety margin: at
+trust p the opponent plays the read with probability p and otherwise best-responds.
+
+The read comes only from the public hand histories of the current match
+(:class:`ReadTracker`, fed by ``run_match(on_hand=...)``), refreshed every ``refresh``
+hands, so the strategy follows what it has seen: GTO first, then offset as evidence
+comes in. Nothing hidden is used: not the opponent's cards, not his internal strategy.
+
+What gets locked, per street solve:
+
+* flop: the opponent's flop decisions (later streets are re-solved anyway);
+* turn: his turn decisions and his river decisions on ``later_cards`` river cards;
+* river: all his decisions.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict
+
+import numpy as np
+
+from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.core.types import ActionKind, HandHistory, Observation, Street
+from apai.features.roles import RoleCounts, role_table
+from apai.modeling.role_profile import estimate
+from apai.solvers.gtopen import GTOpenClient
+from apai.solvers.locking import Targets, apply_locks, villain_nodes
+from apai.solvers.postflop import StreetSolve
+
+# streets whose decisions are locked in a solve that starts on this street
+_LOCK_STREETS = {
+    Street.FLOP: {"flop"},
+    Street.TURN: {"turn", "river"},
+    Street.RIVER: {"river"},
+}
+
+
+def _merged(street: str, role: str, sit: str) -> tuple[str, str, str]:
+    """The all-streets cell a (street, role, situation) cell falls back to."""
+    return ("postflop", role, "facing_bet" if sit.startswith("facing") else sit)
+
+
+def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -> None:
+    """Add one player's ``role_table`` counts to ``cells``, with the all-streets cells."""
+    for (street, role, sit), c in table.items():
+        if street == "preflop":
+            continue
+        for key in ((street, role, sit), _merged(street, role, sit)):
+            tgt = cells[key]
+            for i, x in enumerate(c.counts):
+                tgt.counts[i] += x
+
+
+def targets_from_counts(
+    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0
+) -> Targets:
+    """Read per cell: the street's own cell if it has ``min_chances``, else the all-streets
+    cell, else None (no read: the opponent stays at the solved strategy there)."""
+
+    def targets(street: str, role: str, sit: str):
+        for key in ((street, role, sit), _merged(street, role, sit)):
+            c = cells.get(key)
+            if c is not None and c.n >= min_chances:
+                return np.array(estimate(c, sit, strength=strength).probs)
+        return None
+
+    return targets
+
+
+class ReadTracker:
+    """A read on one opponent from the public histories of the hands seen so far."""
+
+    def __init__(self, opponent: str, refresh: int = 200, min_chances: int = 20, strength: float = 5.0):
+        self.opponent = opponent
+        self.refresh = refresh
+        self.min_chances = min_chances
+        self.strength = strength
+        self.hands = 0
+        self.version = 0  # number of refreshes so far; 0 = no read yet
+        self._pending: dict[tuple, RoleCounts] = defaultdict(RoleCounts)
+        self._cells: dict[tuple, RoleCounts] = {}
+
+    def observe(self, hist: HandHistory) -> None:
+        table = role_table([hist.public_view()]).get(self.opponent)
+        if table:
+            add_counts(self._pending, table)
+        self.hands += 1
+        if self.hands % self.refresh == 0:
+            self._cells = {k: RoleCounts(list(v.counts)) for k, v in self._pending.items()}
+            self.version += 1
+
+    def targets(self) -> Targets | None:
+        if not self._cells:
+            return None
+        return targets_from_counts(self._cells, self.min_chances, self.strength)
+
+    def summary(self) -> dict[str, list[int]]:
+        return {"/".join(k): list(v.counts) for k, v in sorted(self._cells.items())}
+
+
+class OffsetGtoAgent(HeadsUpGtoAgent):
+    def __init__(
+        self,
+        client: GTOpenClient,
+        tracker: ReadTracker,
+        trust: float = 0.5,
+        name: str = "offset",
+        offset_streets: tuple[Street, ...] = (Street.FLOP, Street.TURN, Street.RIVER),
+        later_cards: int | None = 8,
+        **kwargs,
+    ) -> None:
+        """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
+        keeps the precomputed flop library in use). ``later_cards``: in a turn solve, lock
+        the river decisions on this many river cards (None: all; each card costs a walk)."""
+        super().__init__(client, name=name, **kwargs)
+        self.tracker = tracker
+        self.trust = trust
+        self.offset_streets = set(offset_streets)
+        self.later_cards = later_cards
+        self._library = self.flop_library
+
+    def _start_street(self, obs: Observation) -> bool:
+        targets = self.tracker.targets() if obs.street in self.offset_streets else None
+        # a stored flop cannot be locked: solve the flop live once there is a read
+        self.flop_library = self._library if targets is None else None
+        try:
+            if not super()._start_street(obs):
+                return False
+        finally:
+            self.flop_library = self._library
+        if targets is None or not isinstance(self._solve, StreetSolve):
+            return True
+        t = time.monotonic()
+        me = self._player(obs, obs.seat)
+        nodes = villain_nodes(
+            self.client,
+            1 - me,
+            self._preflop_aggressor(obs),
+            max_cards=self.later_cards,
+            streets=_LOCK_STREETS[obs.street],
+        )
+        rep = apply_locks(self.client, nodes, targets, check=0)
+        if rep.locked:
+            # a new spot starts with the dial unset, so the plain GTO solve above ran without it
+            self.client._call("POST", "/api/trust", {"trust": None if self.trust >= 1 else self.trust})
+            self.client.solve(
+                max_iterations=self.iterations[obs.street], target_exploit_pct=self.target_exploit_pct
+            )
+            self._solve._cache.clear()
+            self.stats[f"offset_{obs.street.value}"] += 1
+            self.stats["offset_locked_nodes"] += rep.locked
+        self.stats[f"offset_seconds_{obs.street.value}"] += time.monotonic() - t
+        return True
+
+    def _preflop_aggressor(self, obs: Observation) -> int | None:
+        last = None
+        for rec in obs.actions:
+            if rec.street is Street.PREFLOP and rec.kind in (ActionKind.RAISE, ActionKind.BET):
+                last = rec.seat
+        return None if last is None else self._player(obs, last)
