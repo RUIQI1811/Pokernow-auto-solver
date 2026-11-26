@@ -15,7 +15,7 @@ before the aggressor acts on this street), ``probe`` (after the aggressor checke
 
 GTOpen's own profile compiler (``/api/profile_locks``, pinned commit) was not used: in our
 tests it left the villain checking or calling about 99% at his first decisions whatever the
-profile, while per-node ``range`` locks hit their targets (see docs/phase5).
+profile, while per-node locks hit their targets (see docs/phase5-offset-gto.md).
 """
 
 from __future__ import annotations
