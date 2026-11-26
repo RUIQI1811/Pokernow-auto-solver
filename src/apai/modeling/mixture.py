@@ -22,6 +22,12 @@ from scipy import optimize, special
 
 _LO, _HI = np.log(1e-2), np.log(1e4)
 
+# Default for MixturePrior.capped on real players when the prior was fitted on simulated bots:
+# on 120 simulated players it costs about 5% relative error and lifts 95% coverage from 0.90 to
+# 0.94-0.95 (proto-hu-120-v2-cap.json); on a real log it cut statistics outside their interval
+# from 9 to 2.
+PRIOR_MAX_STRENGTH = 20.0
+
 
 def _betabinom_logpmf(k, n, a, b):
     return (
@@ -42,6 +48,18 @@ class MixturePrior:
     @property
     def k(self) -> int:
         return len(self.weights)
+
+    def capped(self, max_strength: float) -> MixturePrior:
+        """Same component means, with each Beta's strength a + b limited to max_strength.
+
+        A prior fitted on simulated bots is very sure of statistics on which the bots barely
+        differ (bet sizing, turn c-bets); a real player outside that range is then held at the
+        bots' value however much data says otherwise. Capping the strength keeps what the pool
+        says about the mean but lets a player's own counts outweigh it after max_strength chances.
+        """
+        s = self.a + self.b
+        f = np.minimum(1.0, max_strength / s)
+        return MixturePrior(self.weights.copy(), self.a * f, self.b * f)
 
     def log_lik(self, k: np.ndarray, n: np.ndarray) -> np.ndarray:
         """[players, K] log-likelihood of each player's counts under each component."""

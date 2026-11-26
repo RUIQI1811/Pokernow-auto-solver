@@ -109,6 +109,7 @@ def main() -> None:
     ap.add_argument("--bots", choices=["v1", "v2"], default="v2", help="v1: original rule bots")
     ap.add_argument("--tag", default="proto")
     ap.add_argument("--out-dir", type=Path, default=None)
+    ap.add_argument("--caps", default="", help="also score mixtures with strength capped, e.g. 50,20,10")
     ap.add_argument("--cache", type=Path, default=None, help="reuse simulated streams from this file")
     args = ap.parse_args()
 
@@ -150,6 +151,10 @@ def main() -> None:
     families = {"beta": lambda K, N: [fit_beta_binomial(K[:, j], N[:, j]) for j in range(len(STATS))]}
     for c in map(int, args.components.split(",")):
         families[f"mix{c}"] = lambda K, N, c=c: fit_mixture(K, N, c, seed=args.seed)[0]
+        for m in [float(x) for x in args.caps.split(",") if x]:
+            families[f"mix{c}cap{m:g}"] = lambda K, N, c=c, m=m: fit_mixture(K, N, c, seed=args.seed)[
+                0
+            ].capped(m)
     report = {"settings": {k: str(v) for k, v in vars(args).items()}, "results": {}}
     for name, fn in families.items():
         report["results"][name] = evaluate(fn, truth, obs, train, test, base_of)

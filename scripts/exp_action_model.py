@@ -124,6 +124,7 @@ def main() -> None:
     nt = len(train)
     truth = {r["id"]: counts(r["stream"]) for r in res[:nt]}
     truth_dec = {r["id"]: r["decisions"] for r in res[:nt]}
+    truth_rdec = {r["id"]: r["role_decisions"] for r in res[:nt]}
     tune = {r["id"]: r for r in res[nt : 2 * nt]}
     obs = {r["id"]: r for r in res[2 * nt :]}
 
@@ -134,19 +135,22 @@ def main() -> None:
     one, _ = fit_mixture(Kt, Nt, 1, seed=args.seed)
     t_mix = build_tables(mix, stats, truth, truth_dec, train)
     t_one = build_tables(one, stats, truth, truth_dec, train)
+    # same decisions, contexts split by role (preflop / aggressor / caller / limped) and situation
+    r_mix = build_tables(mix, stats, truth, truth_rdec, train)
+    r_one = build_tables(one, stats, truth, truth_rdec, train)
 
-    def mean_loss(model, players, src):
-        allv = [
-            x
-            for i in players
-            for hl in follow(model, src[i]["stream"], src[i]["decisions"], stats)
-            for x in hl
-        ]
+    def mean_loss(model, players, src, key="decisions"):
+        allv = [x for i in players for hl in follow(model, src[i]["stream"], src[i][key], stats) for x in hl]
         return float(np.mean(allv))
 
     best = {}
-    for name, prior, tables in (("shrink", None, t_one), ("mixture", mix, t_mix)):
-        scores = {a: mean_loss((name, prior, tables, a), train, tune) for a in ALPHAS}
+    for name, kind, prior, tables, key in (
+        ("shrink", "shrink", None, t_one, "decisions"),
+        ("mixture", "mixture", mix, t_mix, "decisions"),
+        ("shrink roles", "shrink", None, r_one, "role_decisions"),
+        ("mixture roles", "mixture", mix, r_mix, "role_decisions"),
+    ):
+        scores = {a: mean_loss((kind, prior, tables, a), train, tune, key) for a in ALPHAS}
         best[name] = min(scores, key=scores.get)
         print(f"alpha for {name}: {scores} -> {best[name]}")
 
@@ -156,10 +160,13 @@ def main() -> None:
         "shrink to population": ("shrink", None, t_one, best["shrink"]),
         f"mixture {args.components}, style only": ("noown", mix, t_mix, 1.0),
         f"mixture {args.components} + own counts": ("mixture", mix, t_mix, best["mixture"]),
+        "roles: shrink to population": ("shrink", None, r_one, best["shrink roles"]),
+        f"roles: mixture {args.components} + own counts": ("mixture", mix, r_mix, best["mixture roles"]),
     }
     per_player = {}
     for name, m in models.items():
-        per_player[name] = {i: follow(m, obs[i]["stream"], obs[i]["decisions"], stats) for i in test}
+        key = "role_decisions" if name.startswith("roles:") else "decisions"
+        per_player[name] = {i: follow(m, obs[i]["stream"], obs[i][key], stats) for i in test}
 
     ref = "population"
     report = {"settings": {k: str(v) for k, v in vars(args).items()}, "alpha": best, "results": {}}

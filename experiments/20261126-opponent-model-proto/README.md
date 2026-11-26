@@ -102,3 +102,19 @@
 
 见 `docs/phase4-opponent-model.md` 的“行动预测”一节：6 成分混合 + 玩家自己的计数在三个样本段都最好，
 相对每个基线的配对差异 95% 区间都不含 0。
+
+## 第 7 步：先验强度上限（`proto-hu-120-v2-cap.json`，约 13 分钟）
+
+```
+python scripts/proto_opponent_model.py --players 120 --components 6 --caps 50,20,10 --tag proto-hu-120-v2-cap
+```
+
+真实日志显示机器人先验对真人过度自信，于是比较强度上限 50 / 20 / 10。结果和选择（默认 20）见 `docs/phase4-opponent-model.md` 的“真实日志检验”一节。
+
+## 第 8 步：按翻前角色的行动情境（`actions-hu-120-roles.json`，约 4 分钟）
+
+```
+python scripts/exp_action_model.py --tag actions-hu-120-roles
+```
+
+同一次运行里同时打分现有情境和“翻前角色 + 场景”情境。新情境三个样本段都更差（区间不含 0），未替换。

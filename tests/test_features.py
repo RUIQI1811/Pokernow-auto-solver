@@ -7,7 +7,7 @@ from apai.core.types import ActionRecord, HandHistory, Street
 from apai.env import TableConfig
 from apai.env.table import Table
 from apai.features import hand_events
-from apai.modeling import BetaPrior, fit_beta_binomial, fit_mixture, posterior
+from apai.modeling import BetaPrior, MixturePrior, fit_beta_binomial, fit_mixture, posterior
 
 P, F = Street.PREFLOP, Street.FLOP
 
@@ -162,3 +162,19 @@ def test_opponent_model_detects_a_style_change_and_not_noise():
     assert shift.players["p"].changes and 300 < shift.players["p"].changes[0] <= 400
     prof = shift.profile("p")
     assert abs(prof.stats["a"][0] - 0.4) < 0.1 and prof.hands == 600
+
+
+def test_capped_prior_lets_own_counts_outweigh_an_overconfident_pool():
+    # pool sure a stat sits at 2% (strength 1000); a player who hit 8 of 40
+    sure = MixturePrior(np.array([1.0]), np.array([[20.0]]), np.array([[980.0]]))
+    capped = sure.capped(20)
+    assert capped.a[0, 0] + capped.b[0, 0] == pytest.approx(20)
+    assert capped.a[0, 0] / (capped.a[0, 0] + capped.b[0, 0]) == pytest.approx(0.02)
+    k, n = np.array([8.0]), np.array([40.0])
+    ((m_sure, lo_sure, hi_sure),) = sure.posterior(k, n)
+    ((m_cap, lo_cap, hi_cap),) = capped.posterior(k, n)
+    assert hi_sure < 0.2 / 4  # the uncapped pool all but ignores the player
+    assert lo_cap < 8 / 40 < hi_cap and m_cap > 0.1
+    # weak components are left alone
+    weak = MixturePrior(np.array([1.0]), np.array([[2.0]]), np.array([[3.0]]))
+    assert weak.capped(20).a[0, 0] == 2.0

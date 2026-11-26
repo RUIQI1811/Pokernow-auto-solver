@@ -18,6 +18,7 @@ from apai.env import TableConfig
 from apai.env.table import Table
 from apai.features import hand_events
 from apai.features.decisions import decision_points
+from apai.features.roles import role_decision_points
 
 BASES = ["nit", "tag", "lag", "station", "maniac", "passive"]
 PREFLOP = ["open_raise", "limp", "call_raise", "three_bet", "call_3bet", "four_bet"]
@@ -61,6 +62,7 @@ def play_stream(args: tuple) -> dict:
     me = RuleAgent(styles[i], name="me", seed=seed)
     stream: Stream = []
     decisions: list[list[tuple]] = []  # per hand: [(context, label)] of the target player
+    role_decisions: list[list[tuple]] = []  # same decisions, role/situation contexts
     h = 0
     while h < hands:
         j = rng.choice([k for k in range(len(pop)) if k not in (i, switch_to)])
@@ -77,11 +79,11 @@ def play_stream(args: tuple) -> dict:
                     c[0] += e.hit
                     c[1] += 1
             stream.append(ev)
-            decisions.append(
-                [(ctx, lab) for who, ctx, lab in decision_points(hist.public_view()) if who == "me"]
-            )
+            pub = hist.public_view()
+            decisions.append([(ctx, lab) for who, ctx, lab in decision_points(pub) if who == "me"])
+            role_decisions.append([(ctx, lab) for who, ctx, lab in role_decision_points(pub) if who == "me"])
             h += 1
-    return {"id": i, "stream": stream, "decisions": decisions}
+    return {"id": i, "stream": stream, "decisions": decisions, "role_decisions": role_decisions}
 
 
 def segment_len() -> int:
