@@ -59,3 +59,21 @@ def test_targets_need_min_chances():
     assert targets_from_counts(cells, min_chances=20)("flop", "caller", "donk") is None
     t = targets_from_counts(cells, min_chances=5)("flop", "caller", "donk")
     assert t[FOLD] == 0 and t[PASSIVE] > t[AGGRESSIVE]
+
+
+def test_offset_street_falls_back_to_gto_on_solver_error(monkeypatch):
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.agents.offset_gto import OffsetGtoAgent
+    from apai.solvers.gtopen import GTOpenClient, GTOpenError
+
+    tr = ReadTracker("b")
+    tr._cells = {("postflop", "caller", "facing_bet"): RoleCounts([30, 0, 0])}
+    agent = OffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), tr)
+
+    def boom(self, obs, targets):
+        raise GTOpenError("tree too large")
+
+    monkeypatch.setattr(OffsetGtoAgent, "_offset_street", boom)
+    monkeypatch.setattr(HeadsUpGtoAgent, "_start_street", lambda self, obs: True)
+    assert agent._start_street(type("Obs", (), {"street": Street.FLOP})())
+    assert agent.stats["offset_errors"] == 1

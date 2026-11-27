@@ -29,7 +29,7 @@ from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.core.types import ActionKind, HandHistory, Observation, Street
 from apai.features.roles import RoleCounts, role_table
 from apai.modeling.role_profile import estimate
-from apai.solvers.gtopen import GTOpenClient
+from apai.solvers.gtopen import GTOpenClient, GTOpenError
 from apai.solvers.locking import Targets, apply_locks, villain_nodes
 from apai.solvers.postflop import StreetSolve
 
@@ -127,14 +127,24 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
 
     def _start_street(self, obs: Observation) -> bool:
         targets = self.tracker.targets() if obs.street in self.offset_streets else None
+        if targets is None:
+            return super()._start_street(obs)
+        try:
+            return self._offset_street(obs, targets)
+        except GTOpenError:
+            # e.g. "tree too large" for a live flop solve: play this street as plain GTO
+            self.stats["offset_errors"] += 1
+            return super()._start_street(obs)
+
+    def _offset_street(self, obs: Observation, targets: Targets) -> bool:
         # a stored flop cannot be locked: solve the flop live once there is a read
-        self.flop_library = self._library if targets is None else None
+        self.flop_library = None
         try:
             if not super()._start_street(obs):
                 return False
         finally:
             self.flop_library = self._library
-        if targets is None or not isinstance(self._solve, StreetSolve):
+        if not isinstance(self._solve, StreetSolve):
             return True
         t = time.monotonic()
         me = self._player(obs, obs.seat)
