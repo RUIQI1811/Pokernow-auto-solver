@@ -100,6 +100,22 @@ class ReadTracker:
             return None
         return targets_from_counts(self._cells, self.min_chances, self.strength)
 
+    def state(self) -> dict:
+        """Everything needed to continue from here (for checkpoints)."""
+        return {
+            "hands": self.hands,
+            "version": self.version,
+            "pending": {"/".join(k): list(v.counts) for k, v in self._pending.items()},
+            "cells": {"/".join(k): list(v.counts) for k, v in self._cells.items()},
+        }
+
+    def restore(self, state: dict) -> None:
+        self.hands, self.version = state["hands"], state["version"]
+        self._pending = defaultdict(RoleCounts)
+        for k, v in state["pending"].items():
+            self._pending[tuple(k.split("/"))] = RoleCounts(list(v))
+        self._cells = {tuple(k.split("/")): RoleCounts(list(v)) for k, v in state["cells"].items()}
+
     def summary(self) -> dict[str, list[int]]:
         return {"/".join(k): list(v.counts) for k, v in sorted(self._cells.items())}
 

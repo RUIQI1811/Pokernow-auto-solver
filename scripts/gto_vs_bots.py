@@ -27,6 +27,7 @@ from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
+from apai.eval.metrics import summarize
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 
@@ -57,6 +58,14 @@ def main() -> None:
         default=None,
         help="resume: skip the opponents before this one, keeping each opponent's seed (and decks)",
     )
+    ap.add_argument(
+        "--checkpoint", type=int, default=50, help="decks between checkpoints (<tag>.<opponent>.partial.json)"
+    )
+    ap.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue <tag>: keep finished opponents, pick a stopped one up from its last checkpoint",
+    )
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
@@ -73,6 +82,9 @@ def main() -> None:
         },
         "matches": [],
     }
+    if args.resume and out.exists():
+        report["matches"] = json.loads(out.read_text())["matches"]
+    done = {m["opponent"] for m in report["matches"]}
 
     server = (
         nullcontext(GTOpenClient(args.gtopen_url)) if args.gtopen_url else GTOpenServer(threads=args.threads)
@@ -103,20 +115,55 @@ def main() -> None:
             else:
                 gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
+            if name in done:
+                print(f"{name:8s} already in {out.name}, skipped", flush=True)
+                continue
+            # checkpoint: chips so far, agent counters and the read, every --checkpoint decks
+            ck = out_dir / f"{args.tag}.{name}.partial.json"
+            chips: list[int] = []
+            spent = 0.0
+            if args.resume and ck.exists():
+                saved = json.loads(ck.read_text())
+                chips, spent = saved["chips"], saved["seconds"]
+                gto.stats.update(saved["agent_stats"])
+                if tracker and saved.get("tracker"):
+                    tracker.restore(saved["tracker"])
+                print(f"{name:8s} resuming at deck {len(chips) // 2}", flush=True)
+            start_deck = len(chips) // 2
             t = time.monotonic()
+
+            def on_hand(hist, chips=chips, tracker=tracker, ck=ck, gto=gto, t=t, spent=spent, name=name):
+                if tracker:
+                    tracker.observe(hist)
+                chips.append(hist.payoffs[hist.players.index("gto")])
+                if len(chips) % (2 * args.checkpoint) == 0:
+                    state = {
+                        "opponent": name,
+                        "chips": chips,
+                        "seconds": spent + time.monotonic() - t,
+                        "agent_stats": dict(gto.stats),
+                        "tracker": tracker.state() if tracker else None,
+                    }
+                    tmp = ck.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(state))
+                    tmp.replace(ck)
+
             res = run_match(
                 [gto, opp],
                 TableConfig(n_players=2, starting_stack=args.stack),
                 args.decks,
                 seed=args.seed + k,
-                on_hand=tracker.observe if tracker else None,
+                on_hand=on_hand,
+                start_deck=start_deck,
             )
+            res.results["gto"] = chips
+            res.summaries["gto"] = summarize(chips, res.config.big_blind, res.block_size)
             s = res.summaries["gto"].to_dict()
             stats = dict(gto.stats)
             row = {
                 "opponent": name,
                 "gto": s,
-                "seconds": round(time.monotonic() - t, 1),
+                "seconds": round(spent + time.monotonic() - t, 1),
                 "fallback_share": round(stats.get("fallback", 0) / max(stats.get("decisions", 1), 1), 4),
                 "agent_stats": {k2: round(v, 2) if isinstance(v, float) else v for k2, v in stats.items()},
                 "gto_chips_per_hand": res.results["gto"],  # play order; blocks of 2 = one deck, both seats
