@@ -52,6 +52,11 @@ def main() -> None:
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
     )
+    ap.add_argument(
+        "--start-at",
+        default=None,
+        help="resume: skip the opponents before this one, keeping each opponent's seed (and decks)",
+    )
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
@@ -73,7 +78,11 @@ def main() -> None:
         nullcontext(GTOpenClient(args.gtopen_url)) if args.gtopen_url else GTOpenServer(threads=args.threads)
     )
     with server as client:
-        for k, name in enumerate(args.opponents.split(",")):
+        names = args.opponents.split(",")
+        first = names.index(args.start_at) if args.start_at else 0
+        for k, name in enumerate(names):
+            if k < first:
+                continue
             common = dict(
                 name="gto",
                 seed=args.seed + k,
