@@ -129,16 +129,26 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         name: str = "offset",
         offset_streets: tuple[Street, ...] = (Street.FLOP, Street.TURN, Street.RIVER),
         later_cards: int | None = 0,
+        base_iterations: dict[Street, int] | None = None,
+        resolve_iterations: dict[Street, int] | None = None,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
         keeps the precomputed flop library in use). ``later_cards``: in a turn solve, lock
-        the river decisions on this many river cards (None: all; each card costs a walk)."""
+        the river decisions on this many river cards (None: all; each card costs a walk).
+
+        ``base_iterations``: iterations of the plain solve that comes before the lock, per
+        street (default: the GTO agent's). The ``fit`` locks only need its per-hand EVs to
+        pick which hands move, so it can be rougher than a solve that is played.
+        ``resolve_iterations``: iterations of the re-solve with the lock, per street
+        (default: the GTO agent's). It starts from the plain solve's regrets."""
         super().__init__(client, name=name, **kwargs)
         self.tracker = tracker
         self.trust = trust
         self.offset_streets = set(offset_streets)
         self.later_cards = later_cards
+        self.base_iterations = {**self.iterations, **(base_iterations or {})}
+        self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
 
     def _start_street(self, obs: Observation) -> bool:
@@ -155,11 +165,14 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
     def _offset_street(self, obs: Observation, targets: Targets) -> bool:
         # a stored flop cannot be locked: solve the flop live once there is a read
         self.flop_library = None
+        played = self.iterations
+        self.iterations = self.base_iterations
         try:
             if not super()._start_street(obs):
                 return False
         finally:
             self.flop_library = self._library
+            self.iterations = played
         if not isinstance(self._solve, StreetSolve):
             return True
         t = time.monotonic()
@@ -177,7 +190,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             # a new spot starts with the dial unset, so the plain GTO solve above ran without it
             self.client._call("POST", "/api/trust", {"trust": None if self.trust >= 1 else self.trust})
             self.client.solve(
-                max_iterations=self.iterations[obs.street], target_exploit_pct=self.target_exploit_pct
+                max_iterations=self.resolve_iterations[obs.street],
+                target_exploit_pct=self.target_exploit_pct,
             )
             self._solve._cache.clear()
             self.stats[f"offset_{obs.street.value}"] += 1
