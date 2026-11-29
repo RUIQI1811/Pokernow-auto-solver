@@ -21,14 +21,14 @@ Tested against GTOpen 1.7.1 (commit cb52f9a68). Pin that commit with
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
 import socket
 import subprocess
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -130,20 +130,49 @@ class PreflopGame:
 
 # -------------------------------------------------------------------- client
 class GTOpenClient:
+    """JSON over one kept-alive HTTP connection (a new connection per call costs a few
+    milliseconds, which adds up when walking a tree node by node)."""
+
     def __init__(self, base_url: str = "http://127.0.0.1:3737", timeout: float = 600.0) -> None:
         self.base = base_url.rstrip("/")
         self.timeout = timeout
+        u = urllib.parse.urlsplit(self.base)
+        self._host, self._port = u.hostname or "127.0.0.1", u.port or 80
+        self._conn: http.client.HTTPConnection | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**self.__dict__, "_conn": None}
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     def _call(self, method: str, path: str, body: Any = None) -> Any:
         data = None if body is None else json.dumps(body).encode()
-        req = urllib.request.Request(
-            self.base + path, data=data, method=method, headers={"content-type": "application/json"}
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.loads(resp.read() or b"null")
-        except urllib.error.HTTPError as e:
-            raise GTOpenError(f"{method} {path}: HTTP {e.code}: {e.read().decode(errors='replace')}") from e
+        headers = {"content-type": "application/json"}
+        for attempt in (0, 1):
+            if self._conn is None:
+                self._conn = http.client.HTTPConnection(self._host, self._port, timeout=self.timeout)
+            elif self._conn.sock is not None:
+                self._conn.sock.settimeout(self.timeout)
+            try:
+                self._conn.request(method, path, body=data, headers=headers)
+                resp = self._conn.getresponse()
+                raw = resp.read()
+            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
+                # the server closed an idle kept-alive connection: reconnect once
+                self.close()
+                if attempt:
+                    raise
+                continue
+            except BaseException:
+                self.close()
+                raise
+            if resp.status >= 400:
+                raise GTOpenError(f"{method} {path}: HTTP {resp.status}: {raw.decode(errors='replace')}")
+            return json.loads(raw or b"null")
+        raise AssertionError("unreachable")
 
     def version(self) -> dict[str, Any]:
         return self._call("GET", "/api/version")
@@ -254,6 +283,7 @@ class GTOpenServer:
         raise GTOpenError("gto-server did not start")
 
     def stop(self) -> None:
+        self.client.close()
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             try:

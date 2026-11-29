@@ -49,8 +49,11 @@ def run_match(
     seed: int = 0,
     duplicate: bool = True,
     on_hand: Callable[[HandHistory], None] | None = None,
+    start_deck: int = 0,
 ) -> MatchResult:
-    """Play ``n_decks`` decks. With ``duplicate`` each deck is replayed in all n seat rotations."""
+    """Play ``n_decks`` decks. With ``duplicate`` each deck is replayed in all n seat rotations.
+
+    ``start_deck``: skip the first decks (to resume a stopped match on the same cards)."""
     n = config.n_players
     if len(agents) != n:
         raise ValueError(f"need {n} agents")
@@ -64,7 +67,7 @@ def run_match(
     results: dict[str, list[int]] = {name: [] for name in names}
     rotations = n if duplicate else 1
     start = time.perf_counter()
-    for d in range(n_decks):
+    for d in range(start_deck, n_decks):
         deck_seed = seed * 1_000_003 + d
         for r in range(rotations):
             # agent j sits in seat (j + r) % n; button stays on seat (d % n) for the whole block
@@ -79,7 +82,12 @@ def run_match(
                 on_hand(hist)
     seconds = time.perf_counter() - start
     out = MatchResult(
-        config, names, results, block_size=rotations, seconds=seconds, hands=n_decks * rotations
+        config,
+        names,
+        results,
+        block_size=rotations,
+        seconds=seconds,
+        hands=(n_decks - start_deck) * rotations,
     )
     out.summaries = {name: summarize(results[name], config.big_blind, rotations) for name in names}
     return out
