@@ -33,7 +33,7 @@ from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 
 
 def street_ints(spec: str) -> dict[Street, int]:
-    """"flop=20,turn=100" -> {Street.FLOP: 20, Street.TURN: 100}."""
+    """Parse "flop=20,turn=100" into {Street.FLOP: 20, Street.TURN: 100}."""
     out = {}
     for part in filter(None, spec.split(",")):
         k, v = part.split("=")
