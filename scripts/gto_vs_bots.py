@@ -41,6 +41,28 @@ def street_ints(spec: str) -> dict[Street, int]:
     return out
 
 
+def hand_record(hist, index: int, stats: dict, before: dict) -> dict:
+    """One hand for offline analysis: everything, including both players' cards (never fed
+    back to an agent), and how the GTO agent's counters moved during the hand."""
+    return {
+        "index": index,  # play order; index // 2 is the deck
+        "players": hist.players,
+        "button": hist.button,
+        "hole_cards": {str(k): list(v) for k, v in hist.hole_cards.items()},
+        "board": hist.board,
+        "actions": [
+            [a.street.value, a.seat, a.kind.value, a.amount, a.to_amount, a.all_in] for a in hist.actions
+        ],
+        "shown": {str(k): list(v) for k, v in hist.shown.items()},
+        "payoffs": hist.payoffs,
+        "counters": {
+            k: round(v - before.get(k, 0), 3)
+            for k, v in stats.items()
+            if isinstance(v, (int, float)) and v != before.get(k, 0)
+        },
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--opponents", default="nit,tag,lag,station,maniac,passive")
@@ -71,6 +93,12 @@ def main() -> None:
         "--offset-resolve-iters",
         default="",
         help="offset: iterations of the re-solve with the lock, e.g. flop=30 (default: as GTO)",
+    )
+    ap.add_argument(
+        "--save-hands",
+        action="store_true",
+        help="also write every hand (all cards, actions, payoffs, the GTO agent's per-hand counters) "
+        "to <tag>.<opponent>.hands.jsonl, for analysis only; on --resume, keep the last line per hand",
     )
     ap.add_argument(
         "--start-at",
@@ -153,10 +181,30 @@ def main() -> None:
             start_deck = len(chips) // 2
             t = time.monotonic()
 
-            def on_hand(hist, chips=chips, tracker=tracker, ck=ck, gto=gto, t=t, spent=spent, name=name):
+            hands_file = (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a") if args.save_hands else None
+            last_stats = dict(gto.stats)
+
+            def on_hand(
+                hist,
+                chips=chips,
+                tracker=tracker,
+                ck=ck,
+                gto=gto,
+                t=t,
+                spent=spent,
+                name=name,
+                hands_file=hands_file,
+                last_stats=last_stats,
+            ):
                 if tracker:
                     tracker.observe(hist)
                 chips.append(hist.payoffs[hist.players.index("gto")])
+                if hands_file:
+                    now = dict(gto.stats)
+                    hands_file.write(json.dumps(hand_record(hist, len(chips) - 1, now, last_stats)) + "\n")
+                    hands_file.flush()
+                    last_stats.clear()
+                    last_stats.update(now)
                 if len(chips) % (2 * args.checkpoint) == 0:
                     state = {
                         "opponent": name,
@@ -177,6 +225,8 @@ def main() -> None:
                 on_hand=on_hand,
                 start_deck=start_deck,
             )
+            if hands_file:
+                hands_file.close()
             res.results["gto"] = chips
             res.summaries["gto"] = summarize(chips, res.config.big_blind, res.block_size)
             s = res.summaries["gto"].to_dict()
