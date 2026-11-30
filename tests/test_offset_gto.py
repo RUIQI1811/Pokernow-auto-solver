@@ -118,3 +118,24 @@ def test_offset_street_uses_base_and_resolve_iterations(monkeypatch):
     assert agent.base_iterations[Street.TURN] == agent.iterations[Street.TURN]
     assert calls[0][1] == "/api/trust" and calls[0][2] == {"trust": 0.3}
     assert agent._solve._cache == {}
+
+
+def test_gto_agent_plays_by_rule_when_a_street_solve_fails(monkeypatch):
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.agents.offset_gto import OffsetGtoAgent
+    from apai.solvers.gtopen import GTOpenClient, GTOpenError
+
+    def too_large(self, obs):
+        raise GTOpenError("tree too large")
+
+    # the offset agent's own fallback re-runs the plain solve, which can fail the same way
+    monkeypatch.setattr(HeadsUpGtoAgent, "_start_street", too_large)
+    tr = ReadTracker("b")
+    tr._cells = {("postflop", "caller", "facing_bet"): RoleCounts([30, 0, 0])}
+    for agent in (
+        HeadsUpGtoAgent(GTOpenClient("http://127.0.0.1:9")),
+        OffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), tr),
+    ):
+        obs = type("Obs", (), {"street": Street.TURN})()
+        assert agent._postflop_action(obs) is None  # act() then plays the rule fallback
+        assert agent.stats["solve_errors"] == 1

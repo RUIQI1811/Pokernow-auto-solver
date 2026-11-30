@@ -26,7 +26,7 @@ from collections import Counter
 from apai.agents.hand_strength import equity
 from apai.core.types import Action, ActionKind, ActionRecord, Observation, Street
 from apai.solvers.flop_library import FlopLibrary, LibraryStreet
-from apai.solvers.gtopen import GTOpenClient, PreflopGame
+from apai.solvers.gtopen import GTOpenClient, GTOpenError, PreflopGame
 from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, Path, StreetSolve, TreeShape
 from apai.solvers.preflop import PreflopSolution
 from apai.solvers.preflop import translate as pf_translate
@@ -141,8 +141,15 @@ class HeadsUpGtoAgent:
 
     # ------------------------------------------------------------- postflop
     def _postflop_action(self, obs: Observation) -> Action | None:
-        if self._solve_street is not obs.street and not self._start_street(obs):
-            return None
+        if self._solve_street is not obs.street:
+            try:
+                started = self._start_street(obs)
+            except GTOpenError:
+                # e.g. "tree too large" when free memory is low: play the hand out by rule
+                self.stats["solve_errors"] += 1
+                started = False
+            if not started:
+                return None
         assert self._solve is not None
         path = self._replay(obs, obs.street, self._solve)
         if path is None:
