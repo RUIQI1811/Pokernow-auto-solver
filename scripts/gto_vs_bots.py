@@ -32,6 +32,15 @@ from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 
 
+def street_ints(spec: str) -> dict[Street, int]:
+    """Parse "flop=20,turn=100" into {Street.FLOP: 20, Street.TURN: 100}."""
+    out = {}
+    for part in filter(None, spec.split(",")):
+        k, v = part.split("=")
+        out[Street(k.strip())] = int(v)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--opponents", default="nit,tag,lag,station,maniac,passive")
@@ -52,6 +61,16 @@ def main() -> None:
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
+    )
+    ap.add_argument(
+        "--offset-base-iters",
+        default="",
+        help="offset: iterations of the plain solve before the lock, e.g. flop=20 (default: as GTO)",
+    )
+    ap.add_argument(
+        "--offset-resolve-iters",
+        default="",
+        help="offset: iterations of the re-solve with the lock, e.g. flop=30 (default: as GTO)",
     )
     ap.add_argument(
         "--start-at",
@@ -110,6 +129,8 @@ def main() -> None:
                     trust=args.trust,
                     offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
                     later_cards=args.later_cards,
+                    base_iterations=street_ints(args.offset_base_iters),
+                    resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,
                 )
             else:
