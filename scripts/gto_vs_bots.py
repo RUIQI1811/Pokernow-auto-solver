@@ -95,6 +95,11 @@ def main() -> None:
         help="offset: iterations of the re-solve with the lock, e.g. flop=30 (default: as GTO)",
     )
     ap.add_argument(
+        "--hand-seeds",
+        action="store_true",
+        help="reseed every agent before each hand, so two arms stay in step (tighter paired comparisons)",
+    )
+    ap.add_argument(
         "--save-hands",
         action="store_true",
         help="also write every hand (all cards, actions, payoffs, the GTO agent's per-hand counters) "
@@ -224,6 +229,7 @@ def main() -> None:
                 seed=args.seed + k,
                 on_hand=on_hand,
                 start_deck=start_deck,
+                hand_seeds=args.hand_seeds,
             )
             if hands_file:
                 hands_file.close()

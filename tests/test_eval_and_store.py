@@ -71,3 +71,19 @@ def test_store_roundtrip(tmp_path):
     assert public.query("SELECT count(*) FROM seats WHERE hole_cards IS NOT NULL")[0][0] == 0
     shown = sum(len(h.shown) for h in hist)
     assert public.query("SELECT count(*) FROM seats WHERE shown_cards IS NOT NULL")[0][0] == shown
+
+
+def test_hand_seeds_make_hands_independent_of_history():
+    def play(first_agent, start_deck=0, hand_seeds=True):
+        agents = [first_agent, RuleAgent("maniac", name="m", seed=3)]
+        return run_match(
+            agents, TableConfig(n_players=2), n_decks=8, seed=4, start_deck=start_deck, hand_seeds=hand_seeds
+        ).results["m"]
+
+    full = play(RandomAgent("a", seed=1))
+    # a resumed match replays the same hands
+    assert play(RandomAgent("a", seed=99), start_deck=5) == full[10:]
+    # without hand seeds, the agent's own seed matters
+    assert play(RandomAgent("a", seed=1), hand_seeds=False) != play(
+        RandomAgent("a", seed=99), hand_seeds=False
+    )
