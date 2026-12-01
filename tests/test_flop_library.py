@@ -102,6 +102,15 @@ def test_library_matches_live_solve_under_suit_relabelling(client, tmp_path):
         assert set(a) == set(b)
         assert max(abs(a[k] - b[k]) for k in a) < 5e-3
 
+    # Same range for the player who just acted (OOP's first action, then IP's answer).
+    for path in ((("action", 1),), (("action", 1), ("action", 1))):
+        live_a = {tuple(sorted([c[:2], c[2:]])): w for c, w in live.actor_range(path)}
+        lib_a = {tuple(sorted(_apply(perm, [c[:2], c[2:]]))): w for c, w in stored.actor_range(path)}
+        top_live, top_lib = max(live_a.values()), max(lib_a.values())
+        keys = {k for k, w in live_a.items() if w / top_live > 1e-3}
+        assert keys <= set(lib_a)
+        assert max(abs(live_a[k] / top_live - lib_a[k] / top_lib) for k in keys) < 5e-3
+
 
 def test_agent_uses_library_on_the_flop(client, tmp_path):
     from apai.agents import CallingAgent

@@ -23,7 +23,7 @@ import random
 import time
 from collections import Counter
 
-from apai.agents.hand_strength import equity
+from apai.agents.hand_strength import equity, range_equity
 from apai.core.types import Action, ActionKind, ActionRecord, Observation, Street
 from apai.solvers.flop_library import FlopLibrary, LibraryStreet
 from apai.solvers.gtopen import GTOpenClient, GTOpenError, PreflopGame
@@ -156,6 +156,10 @@ class HeadsUpGtoAgent:
             return None
         node = self._solve.node(path)
         me = self._player(obs, obs.seat)
+        if node["node_type"] != "action" and obs.legal.call_amount > 0 and path:
+            # the opponent raised where the tree has no raise (translated as a call, so the
+            # tree's street is over): decide against his range that continued in the tree
+            return self._beyond_tree(obs, path)
         if node["node_type"] != "action" or node["player"] != me:
             return None
         strat = self._solve.strategy(path, me, obs.hole_cards)
@@ -229,6 +233,10 @@ class HeadsUpGtoAgent:
             if rec.street is not street:
                 continue
             node = solve.node(path)
+            if node["node_type"] != "action" and path and rec.kind in (ActionKind.CALL, ActionKind.FOLD):
+                # our answer to a raise beyond the tree (see _beyond_tree): the tree's
+                # street already ended at the opponent's translated raise
+                continue
             if node["node_type"] != "action" or node["player"] != self._player(obs, rec.seat):
                 return None
             i = solve.translate(path, _kind(rec), rec.to_amount, rec.all_in)
@@ -262,6 +270,27 @@ class HeadsUpGtoAgent:
             return HeadsUpGtoAgent._passive(obs)
         to = legal.max_raise_to if all_in else max(legal.min_raise_to, min(to, legal.max_raise_to))
         return Action(ActionKind.RAISE if legal.facing_bet else ActionKind.BET, to)
+
+    def _beyond_tree(self, obs: Observation, path: Path) -> Action | None:
+        """Facing a raise the tree has no room for. The opponent's range is his range at
+        his last tree decision, weighted by how often he continued (called) there; call
+        when the equity against it beats the pot odds, jam when it is far ahead. The next
+        street is solved as usual from the tree path (the raise read as a call)."""
+        assert self._solve is not None
+        combos = self._solve.actor_range(path)
+        if not combos:
+            return None
+        eq = range_equity(obs.hole_cards, obs.board, combos, samples=300, rng=self.rng)
+        if eq is None:
+            return None
+        self.stats["beyond_tree"] += 1
+        self.stats[f"beyond_tree_{obs.street.value}"] += 1
+        legal = obs.legal
+        if eq > 0.7 and legal.min_raise_to is not None:
+            return self._aggressive(obs, legal.max_raise_to, all_in=True)
+        if eq > legal.call_amount / (obs.pot + legal.call_amount):
+            return Action.call()
+        return Action.fold()
 
     def _fallback(self, obs: Observation) -> Action:
         eq = equity(obs.hole_cards, obs.board, 1, samples=200, rng=self.rng)

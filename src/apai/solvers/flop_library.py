@@ -244,6 +244,24 @@ class LibraryStreet:
             return max(aggressive, key=lambda i: commits[i])
         return min(aggressive, key=lambda i: abs(math.log(max(commits[i], 1e-9) / max(to_amount, 1e-9))))
 
+    def actor_range(self, path) -> list[tuple[str, float]] | None:
+        """The range of the player who took the last action of ``path``, after it
+        (combo in real suits, reach weight)."""
+        key = self._key(path)
+        if not key or self.entry.nodes.get(key[:-1], {}).get("type") != "action":
+            return None
+        actor = self.entry.nodes[key[:-1]]["player"]
+        reach = self.entry.weights[actor].copy()
+        for depth in range(len(key)):
+            n = self.entry.nodes[key[:depth]]
+            if n["player"] == actor:
+                reach = reach * self.entry.strategies[key[:depth]][:, key[depth]]
+        inverse = {v: k for k, v in self.perm.items()}
+        return [
+            ("".join(_apply(inverse, (COMBOS[i][:2], COMBOS[i][2:]))), float(reach[i]))
+            for i in np.nonzero(reach > 0)[0]
+        ]
+
     def ranges_after(self, path, board: list[str]) -> tuple[str, str] | None:
         """Both ranges after the flop line in ``path`` (ending with the turn card), in real suits."""
         steps = [v for k, v in path if k == "action"]
