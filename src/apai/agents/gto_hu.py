@@ -48,6 +48,7 @@ class HeadsUpGtoAgent:
         later_tree: TreeShape = TURN_RIVER_TREE,
         iterations: dict[Street, int] | None = None,
         target_exploit_pct: float = 0.5,
+        beyond_tree: bool = True,
     ) -> None:
         self.client = client
         self.name = name
@@ -59,6 +60,7 @@ class HeadsUpGtoAgent:
         self.later_tree = later_tree
         self.iterations = {Street.FLOP: 60, Street.TURN: 200, Street.RIVER: 300, **(iterations or {})}
         self.target_exploit_pct = target_exploit_pct
+        self.beyond_tree = beyond_tree  # False: the old behaviour (rule fallback), for controls
         self.stats: Counter[str] = Counter()
         self._preflop: dict[float, PreflopSolution] = {}
         self._hand_id: str | None = None
@@ -156,7 +158,7 @@ class HeadsUpGtoAgent:
             return None
         node = self._solve.node(path)
         me = self._player(obs, obs.seat)
-        if node["node_type"] != "action" and obs.legal.call_amount > 0 and path:
+        if self.beyond_tree and node["node_type"] != "action" and obs.legal.call_amount > 0 and path:
             # the opponent raised where the tree has no raise (translated as a call, so the
             # tree's street is over): decide against his range that continued in the tree
             return self._beyond_tree(obs, path)
@@ -233,7 +235,12 @@ class HeadsUpGtoAgent:
             if rec.street is not street:
                 continue
             node = solve.node(path)
-            if node["node_type"] != "action" and path and rec.kind in (ActionKind.CALL, ActionKind.FOLD):
+            if (
+                self.beyond_tree
+                and node["node_type"] != "action"
+                and path
+                and rec.kind in (ActionKind.CALL, ActionKind.FOLD)
+            ):
                 # our answer to a raise beyond the tree (see _beyond_tree): the tree's
                 # street already ended at the opponent's translated raise
                 continue

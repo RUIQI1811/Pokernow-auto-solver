@@ -95,6 +95,11 @@ def main() -> None:
         help="offset: iterations of the re-solve with the lock, e.g. flop=30 (default: as GTO)",
     )
     ap.add_argument(
+        "--no-beyond-tree",
+        action="store_true",
+        help="old behaviour for controls: a raise beyond the solved tree sends the hand to the rule fallback",
+    )
+    ap.add_argument(
         "--hand-seeds",
         action="store_true",
         help="reseed every agent before each hand, so two arms stay in step (tighter paired comparisons)",
@@ -151,6 +156,7 @@ def main() -> None:
                 name="gto",
                 seed=args.seed + k,
                 iterations=iters,
+                beyond_tree=not args.no_beyond_tree,
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
             )
             tracker = None
