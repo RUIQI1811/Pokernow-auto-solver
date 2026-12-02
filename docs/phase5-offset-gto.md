@@ -279,6 +279,8 @@ Ruiqi 选择先做完整对照再决定。S-b 设置（基础 20、重解 30）�
 - 运行中断三次（低内存暂停一次，PC 上会话结束两次），都从检查点续上，没有丢数据。
 - **判断：** 6 个对手下限 −0.9 ≥ −20，没有崩溃，这两条满足；第 1 步"合并下限 > 0"没满足、新牌验证由 Ruiqi 跳过，所以按原规则不算通过。是否换上由 Ruiqi 决定。结果在 PC `experiments/beyond-tree/step2.json`。
 
+**采用（2026-12-02 11:27 PT，Ruiqi 选择"换上"）。** 新 Benchmark：偏移 GTO（trust 0.3，refresh 200，later_cards 0，base flop=20，resolve flop=30）加树外加注新处理（`beyond_tree=True`，默认开）。上一个 Benchmark 等于加 `--no-beyond-tree`，保留作对照；第 1、2 步的完整日志在 PC `experiments/beyond-tree/`。
+
 ### 阶段 C：新牌对照
 
 - **三方对比。** GTO 基线、规则版（exploit-rules 分支）、偏移 GTO，每种风格用同一批新牌，报 bb/100 和 95% 区间。
