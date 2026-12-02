@@ -50,10 +50,15 @@ def run_match(
     duplicate: bool = True,
     on_hand: Callable[[HandHistory], None] | None = None,
     start_deck: int = 0,
+    hand_seeds: bool = False,
 ) -> MatchResult:
     """Play ``n_decks`` decks. With ``duplicate`` each deck is replayed in all n seat rotations.
 
-    ``start_deck``: skip the first decks (to resume a stopped match on the same cards)."""
+    ``start_deck``: skip the first decks (to resume a stopped match on the same cards).
+    ``hand_seeds``: before every hand, reseed each agent's ``rng`` from (seed, deck, rotation,
+    name). Two arms that differ in one agent then draw the same random numbers in every hand
+    instead of drifting apart after their first different decision, which keeps paired
+    comparisons tight; a resumed match also replays exactly."""
     n = config.n_players
     if len(agents) != n:
         raise ValueError(f"need {n} agents")
@@ -75,6 +80,11 @@ def run_match(
             for j, agent in enumerate(agents):
                 seating[(j + r) % n] = agent
             button = d % n if duplicate else None
+            if hand_seeds:
+                for agent in agents:
+                    rng = getattr(agent, "rng", None)
+                    if rng is not None:
+                        rng.seed(f"{seed}/{d}/{r}/{agent.name}")
             hist = table.play_hand(seating, deck_seed=deck_seed, button=button)
             for seat, agent in enumerate(seating):
                 results[agent.name].append(hist.payoffs[seat])

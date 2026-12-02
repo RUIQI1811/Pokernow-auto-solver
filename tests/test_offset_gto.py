@@ -139,3 +139,50 @@ def test_gto_agent_plays_by_rule_when_a_street_solve_fails(monkeypatch):
         obs = type("Obs", (), {"street": Street.TURN})()
         assert agent._postflop_action(obs) is None  # act() then plays the rule fallback
         assert agent.stats["solve_errors"] == 1
+
+
+def _solve_with(nodes):
+    from apai.solvers.postflop import StreetSolve
+
+    s = StreetSolve.__new__(StreetSolve)
+    s._cache = dict(nodes)
+    return s
+
+
+def test_raise_beyond_the_tree_is_answered_against_the_continuing_range():
+    from types import SimpleNamespace
+
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.core.types import ActionKind, LegalActions
+    from apai.solvers.gtopen import GTOpenClient
+
+    # villain (player 0) faced our raise with fold/call; the tree has no re-raise, so his
+    # re-raise was read as the call and the tree's flop is over (chance node)
+    hands = [
+        {"combo": "7c2d", "reach": 1.0, "strategy": [0.9, 0.1]},
+        {"combo": "8h3s", "reach": 1.0, "strategy": [1.0, 0.0]},
+    ]
+    path = (("action", 0), ("action", 1))
+    solve = _solve_with(
+        {
+            path[:1]: {"node_type": "action", "player": 0, "players": [{"hands": hands}, {"hands": []}]},
+            path: {"node_type": "chance"},
+        }
+    )
+    assert solve.actor_range(path) == [("7c2d", 0.1), ("8h3s", 0.0)]
+
+    agent = HeadsUpGtoAgent(GTOpenClient("http://127.0.0.1:9"))
+    agent._solve = solve
+    legal = LegalActions(True, False, 40, 100, 180, True)
+    obs = SimpleNamespace(
+        hole_cards=("Ah", "Ad"), board=("Kc", "9d", "4s"), street=Street.FLOP, pot=100, legal=legal
+    )
+    act = agent._beyond_tree(obs, path)
+    assert act.kind is ActionKind.RAISE and act.amount == 180  # far ahead of 72: jam
+    assert agent.stats["beyond_tree_flop"] == 1
+
+    # the same raise met with a hand that is behind and has no odds: fold
+    hands[0]["combo"] = "KdKh"
+    obs.hole_cards = ("5h", "6h")
+    obs.board = ("Kc", "9d", "2s")
+    assert agent._beyond_tree(obs, path).kind is ActionKind.FOLD

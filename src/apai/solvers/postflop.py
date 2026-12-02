@@ -123,6 +123,22 @@ class StreetSolve:
         return min(aggressive, key=lambda i: abs(math.log(max(commits[i], 1e-9) / max(to_amount, 1e-9))))
 
     # ---------------------------------------------------------------- ranges
+    def actor_range(self, path: Path) -> list[tuple[str, float]] | None:
+        """The range of the player who took the last action of ``path``, after it
+        (combo, reach weight)."""
+        if not path or path[-1][0] != "action":
+            return None
+        node = self.node(path[:-1])
+        if node["node_type"] != "action":
+            return None
+        i = path[-1][1]
+        out = []
+        for h in node["players"][node["player"]]["hands"]:
+            strat = h.get("strategy") or []
+            if i < len(strat):
+                out.append((h["combo"], h["reach"] * strat[i]))
+        return out
+
     def ranges_after(self, path: Path, board: list[str]) -> tuple[str, str] | None:
         """Both players' ranges at ``path`` (which ends on a dealt card), as range strings."""
         node = self.node(path)

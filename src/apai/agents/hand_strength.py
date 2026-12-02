@@ -109,3 +109,31 @@ def equity(
         elif mine == best_opp:
             won += 0.5
     return won / samples
+
+
+def range_equity(
+    hole: tuple[str, ...],
+    board: tuple[str, ...],
+    combos: list[tuple[str, float]],
+    samples: int = 300,
+    rng: random.Random | None = None,
+) -> float | None:
+    """Monte Carlo equity (ties count half) against one opponent holding ``combos``
+    ("AhKd", weight). None when no combo is possible with these cards."""
+    rng = rng or random.Random()
+    dead = set(hole) | set(board)
+    live = [(c, w) for c, w in combos if w > 0 and c[:2] not in dead and c[2:] not in dead]
+    if not live:
+        return None
+    names = [c for c, _ in live]
+    weights = [w for _, w in live]
+    won = 0.0
+    for _ in range(samples):
+        opp = rng.choices(names, weights)[0]
+        o1, o2 = opp[:2], opp[2:]
+        stub = [c for c in FULL_DECK if c not in dead and c != o1 and c != o2]
+        runout = list(board) + rng.sample(stub, 5 - len(board))
+        mine = evaluate_cards(*hole, *runout)  # lower is better
+        theirs = evaluate_cards(o1, o2, *runout)
+        won += 1.0 if mine < theirs else 0.5 if mine == theirs else 0.0
+    return won / samples
