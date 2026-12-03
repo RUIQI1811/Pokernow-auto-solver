@@ -30,6 +30,7 @@ from apai.eval import run_match
 from apai.eval.metrics import summarize
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
+from apai.solvers.postflop import TREES
 
 
 def street_ints(spec: str) -> dict[Street, int]:
@@ -76,6 +77,9 @@ def main() -> None:
     ap.add_argument("--gtopen-url", default=None)
     ap.add_argument(
         "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
+    )
+    ap.add_argument(
+        "--tree", choices=["default", "pokernow"], default="default", help="bet sizes (postflop.TREES)"
     )
     ap.add_argument(
         "--pure-above",
@@ -179,6 +183,8 @@ def main() -> None:
                 iterations=iters,
                 beyond_tree=not args.no_beyond_tree,
                 pure_above=args.pure_above,
+                flop_tree=TREES[args.tree][0],
+                later_tree=TREES[args.tree][1],
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
             )
             tracker = None

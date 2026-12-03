@@ -43,6 +43,25 @@ FLOP_TREE = TreeShape(
 )
 TURN_RIVER_TREE = TreeShape()
 
+# Only sizes PokerNow has a button for (1/2 pot, 3/4 pot, pot, all in), so every suggested
+# bet is one click. The flop tree runs to the river, so it keeps one bet size; the turn and
+# river trees are solved live and get more. A flop library built with one shape cannot be
+# used with the other (build it into its own folder).
+PN_FLOP_TREE = TreeShape(
+    sizes=[StreetSizes([50], [100]), StreetSizes([75], []), StreetSizes([75], [])],
+    max_raises=1,
+    add_allin=False,
+)
+PN_TURN_RIVER_TREE = TreeShape(
+    sizes=[StreetSizes([50], [100]), StreetSizes([50, 75], [100]), StreetSizes([50, 75, 100], [100])],
+)
+
+# name -> (flop tree, turn/river tree)
+TREES = {
+    "default": (FLOP_TREE, TURN_RIVER_TREE),
+    "pokernow": (PN_FLOP_TREE, PN_TURN_RIVER_TREE),
+}
+
 
 class StreetSolve:
     def __init__(self, client: GTOpenClient, spot: PostflopSpot, status: dict[str, Any]):

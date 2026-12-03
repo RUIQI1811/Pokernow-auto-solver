@@ -8,6 +8,7 @@ from pathlib import Path
 
 from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
 from apai.core.types import HandHistory, Observation, Street
+from apai.solvers.postflop import TREES
 
 log = logging.getLogger(__name__)
 
@@ -34,10 +35,12 @@ class BenchmarkAgent:
         first_read: int | None = None,
         trust_ramp: int | None = None,
         pure_above: float | None = None,
+        tree: str = "default",
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
         self.pure_above = pure_above
+        self.tree = tree
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -72,6 +75,8 @@ class BenchmarkAgent:
                 resolve_iterations={Street.FLOP: 30},
                 trust_ramp=self.trust_ramp,
                 pure_above=self.pure_above,
+                flop_tree=TREES[self.tree][0],
+                later_tree=TREES[self.tree][1],
                 flop_library=self.flop_library,
                 name="apai",
             )

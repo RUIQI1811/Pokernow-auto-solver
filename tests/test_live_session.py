@@ -69,3 +69,22 @@ def test_mix_note_lists_the_solved_shares():
     assert mix_note(mix, pure=False) == "\n（下注 6：62% / 过牌：38%，按比例抽中）"
     assert mix_note([("call", None, 0.9), ("fold", None, 0.1)], pure=True).endswith("最大概率直接选）")
     assert mix_note(None, pure=False) == ""
+
+
+def test_pot_button_names_pokernow_bet_buttons():
+    from apai.live.session import pot_button
+
+    assert pot_button(10, 20) == "1/2 池"
+    assert pot_button(15, 20) == "3/4 池"
+    assert pot_button(21, 20) == "满池"  # a chip of slack
+    assert pot_button(7, 20) is None  # 1/3 pot has no button
+    assert pot_button(5, 0) is None
+
+
+def test_pokernow_tree_uses_only_button_sizes():
+    from apai.solvers.postflop import TREES
+
+    flop, later = TREES["pokernow"]
+    for shape in (flop, later):
+        for st in shape.sizes:
+            assert set(st.bet) <= {50, 75, 100} and set(st.raise_) <= {100}

@@ -55,7 +55,24 @@ def describe(cmd: Command, obs: Observation) -> str:
     assert cmd.amount is not None
     word = "加注到" if obs.legal.facing_bet else "下注"
     bb = cmd.amount / obs.big_blind
-    return f"建议：{word} {cmd.amount}（{bb:g}bb）" + ("，全下" if cmd.all_in else "")
+    button = (
+        "全下"
+        if cmd.all_in
+        else (pot_button(cmd.amount, obs.pot) if not obs.legal.facing_bet and obs.board else None)
+    )
+    return f"建议：{word} {cmd.amount}（{bb:g}bb" + (f"，点「{button}」" if button else "") + "）"
+
+
+# PokerNow's bet buttons, as shares of the pot
+_BUTTONS = ((0.5, "1/2 池"), (0.75, "3/4 池"), (1.0, "满池"))
+
+
+def pot_button(amount: int, pot: int) -> str | None:
+    """The PokerNow button that bets ``amount`` into ``pot``, if one does (a chip of slack)."""
+    for share, name in _BUTTONS:
+        if pot > 0 and abs(amount - share * pot) <= max(1.0, 0.03 * pot):
+            return name
+    return None
 
 
 _KIND = {
