@@ -16,8 +16,6 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.6"]
 # OpenSpiel: algorithms (CFR family, best response) and the rules cross-check in tests
 research = ["open_spiel>=1.5"]
-# live play on a PokerNow table (scripts/live_suggest.py)
-live = ["playwright>=1.40"]
 
 [project.scripts]
 apai = "apai.cli:main"

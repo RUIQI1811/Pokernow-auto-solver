@@ -1,0 +1,48 @@
+"""Local suggestion server for the PokerNow userscript (suggest-only).
+
+1. Install Tampermonkey in your own Chrome and add userscripts/apai-suggest.user.js.
+2. Run this script; keep its window open.
+3. Open your private PokerNow table in Chrome and sit down as usual. On your
+   turn the table's top-left corner shows the benchmark's suggestion. You
+   click every action yourself.
+
+  python scripts/live_server.py --flop-library ../flop_library
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from pathlib import Path
+
+from apai.live.benchmark_agent import BenchmarkAgent
+from apai.live.server import SuggestService, serve
+from apai.solvers.flop_library import FlopLibrary
+from apai.solvers.gtopen import GTOpenServer
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--flop-library", type=Path, default=None)
+    ap.add_argument("--refresh", type=int, default=200, help="hands between read updates")
+    ap.add_argument("--log", type=Path, default=Path("live_server.log"))
+    args = ap.parse_args()
+    logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
+
+    lib = FlopLibrary(args.flop_library) if args.flop_library else None
+    with GTOpenServer() as client:
+        service = SuggestService(BenchmarkAgent(client, lib, args.refresh))
+        httpd = serve(service, args.port)
+        print(f"建议服务已启动（127.0.0.1:{args.port}）。在 Chrome 里打开牌桌即可，Ctrl+C 退出。", flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            service.stop()
+            httpd.shutdown()
+
+
+if __name__ == "__main__":
+    main()

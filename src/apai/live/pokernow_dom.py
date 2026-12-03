@@ -1,8 +1,9 @@
 """Read a ``TableSnapshot`` from the PokerNow game page.
 
-``READ_JS`` runs in the page and returns a plain dict of what the screen
-shows (class names and texts); ``parse_raw`` turns that dict into a
-``TableSnapshot``. Keeping the two apart lets the parser be tested on
+``READ_JS`` is the page-side reader: the userscript
+(``userscripts/apai-suggest.user.js``) runs the same code in the player's own
+browser and posts the resulting dict to the local server; ``parse_raw`` turns
+that dict into a ``TableSnapshot``. Keeping the two apart lets the parser be tested on
 readings recorded from a real table (``tests/fixtures/pokernow_dom_snaps.json``).
 
 Only the seat marked ``you-player`` has its cards read. Opponents' cards are
@@ -119,115 +120,3 @@ def parse_raw(raw: dict | None) -> TableSnapshot | None:
         to_act=None if over else to_act,
         hand_over=over,
     )
-
-
-class PageSource:
-    """``SnapshotSource`` over a Playwright page (sync API)."""
-
-    def __init__(self, page) -> None:
-        self.page = page
-
-    def read(self) -> TableSnapshot | None:
-        try:
-            return parse_raw(self.page.evaluate(READ_JS))
-        except Exception:  # navigation, page reload: try again next poll
-            return None
-
-
-SHOW_JS = r"""
-(text) => {
-  let box = document.getElementById('apai-suggest');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'apai-suggest';
-    box.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999;padding:8px 12px;' +
-      'background:#111c;color:#ffe066;font:bold 18px sans-serif;border-radius:6px;pointer-events:none';
-    document.body.appendChild(box);
-  }
-  box.textContent = text;
-}
-"""
-
-
-def show_on_page(page, text: str) -> None:
-    """Write the suggestion into a small box on our own page (only this window sees it)."""
-    try:
-        page.evaluate(SHOW_JS, text)
-    except Exception:
-        pass
-
-
-class PageExecutor:
-    """Clicks our own seat's action buttons (auto mode only).
-
-    Only live action buttons are used: never the "Check or Fold" style
-    pre-action buttons PokerNow shows while it is someone else's turn.
-    A raise opens PokerNow's bet panel; the amount (street total) is typed
-    into its box and submitted with Enter. All-in uses the panel's "All In".
-    """
-
-    LIVE = ".action-buttons button.action-button:not(.suspended-action):not([disabled])"
-
-    def __init__(self, page, timeout_ms: int = 3000, dry_run: bool = False) -> None:
-        self.page = page
-        self.timeout_ms = timeout_ms
-        self.dry_run = dry_run  # only check that the button is there, never click
-        self.log: list[str] = []
-
-    def _button(self, text: str | None = None, css: str = ""):
-        loc = self.page.locator(self.LIVE + css)
-        if text is not None:
-            loc = loc.filter(has_text=re.compile(rf"^\s*{re.escape(text)}\b", re.I))
-        return loc.first
-
-    def press(self, command, legal) -> None:
-        if self.dry_run:
-            self._dry(command)
-            return
-        kind = command.kind
-        if kind == "check":
-            self._button("Check").click(timeout=self.timeout_ms)
-        elif kind == "fold":
-            self._button("Fold").click(timeout=self.timeout_ms)
-        elif kind == "call":
-            self._button(css=".call").click(timeout=self.timeout_ms)
-        elif kind == "raise":
-            self._raise(command)
-        else:
-            raise ValueError(command)
-
-    def _raise(self, command) -> None:
-        if command.all_in and self.page.locator(self.LIVE + ".raise").count() == 0:
-            # facing a bet that covers us: the call button reads "All In N"
-            self._button(css=".call").click(timeout=self.timeout_ms)
-            return
-        self._button(css=".raise").click(timeout=self.timeout_ms)
-        panel = "form:has(button.default-bet-button) "
-        box = self.page.locator(panel + "input:not([type=submit]):not([type=checkbox]):visible").first
-        if command.all_in:
-            self.page.locator("button.default-bet-button:not([disabled])").filter(
-                has_text=re.compile(r"^\s*All In\s*$", re.I)
-            ).first.click(timeout=self.timeout_ms)
-        else:
-            box.fill(str(command.amount), timeout=self.timeout_ms)
-        box.press("Enter", timeout=self.timeout_ms)
-
-    def _dry(self, command) -> None:
-        css = {
-            "check": ("Check", ""),
-            "fold": ("Fold", ""),
-            "call": (None, ".call"),
-            "raise": (None, ".raise"),
-        }
-        text, extra = css[command.kind]
-        found = (
-            self.page.locator(self.LIVE + extra)
-            .filter(has_text=re.compile(rf"^\s*{re.escape(text)}\b", re.I) if text else re.compile("."))
-            .count()
-        )
-        if command.kind == "raise" and command.all_in and not found:
-            found = self.page.locator(self.LIVE + ".call").count()
-        msg = f"dry-run {command}: {'found' if found else 'NOT FOUND'}"
-        self.log.append(msg)
-        if not found:
-            raise RuntimeError(msg)
