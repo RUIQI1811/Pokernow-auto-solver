@@ -1,8 +1,8 @@
 import json
 
-from apai.live.benchmark_agent import BenchmarkAgent
 from apai.core.types import ActionKind as K
 from apai.core.types import ActionRecord, HandHistory, Street
+from apai.live.benchmark_agent import BenchmarkAgent
 
 P, F = Street.PREFLOP, Street.FLOP
 
