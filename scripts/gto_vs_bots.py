@@ -77,6 +77,12 @@ def main() -> None:
     ap.add_argument(
         "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
     )
+    ap.add_argument(
+        "--pure-above",
+        type=float,
+        default=None,
+        help="play the top action for sure when the solve gives it at least this share",
+    )
     ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
     ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
@@ -172,6 +178,7 @@ def main() -> None:
                 seed=args.seed + k,
                 iterations=iters,
                 beyond_tree=not args.no_beyond_tree,
+                pure_above=args.pure_above,
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
             )
             tracker = None

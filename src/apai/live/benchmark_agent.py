@@ -33,9 +33,11 @@ class BenchmarkAgent:
         reads_file: Path | None = None,
         first_read: int | None = None,
         trust_ramp: int | None = None,
+        pure_above: float | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
+        self.pure_above = pure_above
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -69,6 +71,7 @@ class BenchmarkAgent:
                 base_iterations={Street.FLOP: 20},
                 resolve_iterations={Street.FLOP: 30},
                 trust_ramp=self.trust_ramp,
+                pure_above=self.pure_above,
                 flop_library=self.flop_library,
                 name="apai",
             )
@@ -76,6 +79,14 @@ class BenchmarkAgent:
             self.opponent = opp
             self.agent.tracker = self.tracker(opp)
         return self.agent.act(obs)
+
+    @property
+    def last_mix(self):
+        return self.agent.last_mix if self.agent else None
+
+    @property
+    def last_pure(self) -> bool:
+        return bool(self.agent and self.agent.last_pure)
 
     def observe(self, hist: HandHistory) -> None:
         if self.opponent is None or self.opponent not in hist.players:

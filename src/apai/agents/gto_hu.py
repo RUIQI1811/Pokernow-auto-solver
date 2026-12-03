@@ -49,8 +49,15 @@ class HeadsUpGtoAgent:
         iterations: dict[Street, int] | None = None,
         target_exploit_pct: float = 0.5,
         beyond_tree: bool = True,
+        pure_above: float | None = None,
     ) -> None:
+        """``pure_above``: when the solved strategy gives one action at least this share,
+        play it for sure instead of drawing from the mix (None: always draw)."""
         self.client = client
+        self.pure_above = pure_above
+        # the last solved choice: [(kind, chips to or None, share)], and whether it was drawn
+        self.last_mix: list[tuple[str, int | None, float]] | None = None
+        self.last_pure = False
         self.name = name
         self.rng = random.Random(seed)
         self.stack_bucket_bb = stack_bucket_bb
@@ -76,6 +83,7 @@ class HeadsUpGtoAgent:
         if obs.hand_id != self._hand_id:
             self._new_hand(obs)
         self.stats["decisions"] += 1
+        self.last_mix = None
         action = None
         if not self._broken:
             action = self._preflop_action(obs) if obs.street is Street.PREFLOP else self._postflop_action(obs)
@@ -133,7 +141,11 @@ class HeadsUpGtoAgent:
         if node is None or node.kind != "action" or node.actor_pos != self._pos(obs, obs.seat):
             return None
         probs = node.probs(class_index(*obs.hole_cards))
-        a = node.actions[self._sample(probs)]
+        labels = [
+            (x.kind, None if x.kind in ("fold", "check", "call") else round(x.to_bb * obs.big_blind))
+            for x in node.actions
+        ]
+        a = node.actions[self._choose(probs, labels)]
         self.stats["gto_preflop"] += 1
         if a.kind == "fold":
             return Action.check() if obs.legal.can_check else Action.fold()
@@ -167,7 +179,16 @@ class HeadsUpGtoAgent:
         strat = self._solve.strategy(path, me, obs.hole_cards)
         if not strat:
             return None
-        i = self._sample(strat)
+        labels = []
+        for j, act in enumerate(node["actions"]):
+            k = act["kind"]
+            amt = (
+                None
+                if k in ("fold", "check", "call")
+                else round(self._solve.street_commit(path + (("action", j),), me))
+            )
+            labels.append((k, amt))
+        i = self._choose(strat, labels)
         kind = node["actions"][i]["kind"]
         self.stats[f"gto_{obs.street.value}"] += 1
         if kind == "fold":
@@ -258,6 +279,18 @@ class HeadsUpGtoAgent:
         return 1 if seat == obs.button else 0
 
     # -------------------------------------------------------------- helpers
+    def _choose(self, probs: list[float], labels: list[tuple[str, int | None]]) -> int:
+        """Draw from the mix, or take the top action when it has ``pure_above`` or more."""
+        total = sum(probs) or 1.0
+        shares = [p / total for p in probs]
+        top = max(range(len(shares)), key=lambda i: shares[i])
+        self.last_mix = [(k, amt, sh) for (k, amt), sh in zip(labels, shares, strict=True)]
+        self.last_pure = self.pure_above is not None and shares[top] >= self.pure_above
+        if self.last_pure:
+            self.stats["pure_picks"] += 1
+            return top
+        return self._sample(probs)
+
     def _sample(self, probs: list[float]) -> int:
         x, acc = self.rng.random() * sum(probs), 0.0
         for i, p in enumerate(probs):

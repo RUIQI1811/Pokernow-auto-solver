@@ -58,6 +58,31 @@ def describe(cmd: Command, obs: Observation) -> str:
     return f"建议：{word} {cmd.amount}（{bb:g}bb）" + ("，全下" if cmd.all_in else "")
 
 
+_KIND = {
+    "fold": "弃牌",
+    "check": "过牌",
+    "call": "跟注",
+    "bet": "下注",
+    "raise": "加注到",
+    "jam": "全下",
+    "allin": "全下",
+}
+
+
+def mix_note(mix: list[tuple[str, int | None, float]] | None, pure: bool) -> str:
+    """The solved mix behind a suggestion, e.g. "（下注 6：62% / 过牌：38%，按比例抽中）"."""
+    if not mix:
+        return ""
+    parts = []
+    for kind, amt, share in sorted(mix, key=lambda m: -m[2]):
+        if share < 0.01:
+            continue
+        name = _KIND.get(kind, kind) + (f" {amt}" if amt is not None and kind not in ("jam", "allin") else "")
+        parts.append(f"{name}：{share:.0%}")
+    how = "最大概率直接选" if pure else "按比例抽中"
+    return f"\n（{' / '.join(parts)}，{how}）"
+
+
 def to_command(action: Action, legal: LegalActions) -> Command:
     """Map an agent action to a legal button press."""
     k = action.kind
@@ -136,7 +161,8 @@ class LiveSession:
                 return None
             self.show(describe(cmd, obs).replace("建议", "已自动"))
         else:
-            self.show(describe(cmd, obs))
+            note = mix_note(getattr(self.agent, "last_mix", None), getattr(self.agent, "last_pure", False))
+            self.show(describe(cmd, obs) + note)
         return cmd
 
     def run(self, poll_seconds: float = 0.25) -> None:

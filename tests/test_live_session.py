@@ -60,3 +60,12 @@ def test_to_command_check_instead_of_fold():
     t.update(snap(198, 2, 198, 2, VIL))  # limped pot, BB to act
     legal = t.legal(t.seat_of_chair(VIL))
     assert to_command(Action.fold(), legal) == Command("check")
+
+
+def test_mix_note_lists_the_solved_shares():
+    from apai.live.session import mix_note
+
+    mix = [("check", None, 0.38), ("bet", 6, 0.62), ("bet", 12, 0.004)]
+    assert mix_note(mix, pure=False) == "\n（下注 6：62% / 过牌：38%，按比例抽中）"
+    assert mix_note([("call", None, 0.9), ("fold", None, 0.1)], pure=True).endswith("最大概率直接选）")
+    assert mix_note(None, pure=False) == ""

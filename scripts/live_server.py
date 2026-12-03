@@ -38,6 +38,12 @@ def main() -> None:
     ap.add_argument(
         "--trust-ramp", type=int, default=200, help="reads from fewer than N hands get less trust (0: off)"
     )
+    ap.add_argument(
+        "--pure-above",
+        type=float,
+        default=0.8,
+        help="play the top action for sure when the solve gives it at least this share (0: always draw)",
+    )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()
     logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
@@ -52,6 +58,7 @@ def main() -> None:
                 reads_file=args.reads,
                 first_read=args.first_read or None,
                 trust_ramp=args.trust_ramp or None,
+                pure_above=args.pure_above or None,
             )
         )
         httpd = serve(service, args.port)
