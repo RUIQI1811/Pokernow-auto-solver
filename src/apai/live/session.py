@@ -128,7 +128,13 @@ class LiveSession:
         self.decisions.append((obs, action, cmd))
         log.info("decision %s -> %s (%s mode)", action, cmd, self.mode)
         if self.mode == "auto":
-            self.executor.press(cmd, obs.legal)
+            try:
+                self.executor.press(cmd, obs.legal)
+            except Exception:
+                log.exception("press failed at %s: %s", key, cmd)
+                self.show(describe(cmd, obs) + "（自动点击失败，请手动操作）")
+                return None
+            self.show(describe(cmd, obs).replace("建议", "已自动"))
         else:
             self.show(describe(cmd, obs))
         return cmd

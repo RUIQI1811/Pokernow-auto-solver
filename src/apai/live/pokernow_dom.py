@@ -155,3 +155,79 @@ def show_on_page(page, text: str) -> None:
         page.evaluate(SHOW_JS, text)
     except Exception:
         pass
+
+
+class PageExecutor:
+    """Clicks our own seat's action buttons (auto mode only).
+
+    Only live action buttons are used: never the "Check or Fold" style
+    pre-action buttons PokerNow shows while it is someone else's turn.
+    A raise opens PokerNow's bet panel; the amount (street total) is typed
+    into its box and submitted with Enter. All-in uses the panel's "All In".
+    """
+
+    LIVE = ".action-buttons button.action-button:not(.suspended-action):not([disabled])"
+
+    def __init__(self, page, timeout_ms: int = 3000, dry_run: bool = False) -> None:
+        self.page = page
+        self.timeout_ms = timeout_ms
+        self.dry_run = dry_run  # only check that the button is there, never click
+        self.log: list[str] = []
+
+    def _button(self, text: str | None = None, css: str = ""):
+        loc = self.page.locator(self.LIVE + css)
+        if text is not None:
+            loc = loc.filter(has_text=re.compile(rf"^\s*{re.escape(text)}\b", re.I))
+        return loc.first
+
+    def press(self, command, legal) -> None:
+        if self.dry_run:
+            self._dry(command)
+            return
+        kind = command.kind
+        if kind == "check":
+            self._button("Check").click(timeout=self.timeout_ms)
+        elif kind == "fold":
+            self._button("Fold").click(timeout=self.timeout_ms)
+        elif kind == "call":
+            self._button(css=".call").click(timeout=self.timeout_ms)
+        elif kind == "raise":
+            self._raise(command)
+        else:
+            raise ValueError(command)
+
+    def _raise(self, command) -> None:
+        if command.all_in and self.page.locator(self.LIVE + ".raise").count() == 0:
+            # facing a bet that covers us: the call button reads "All In N"
+            self._button(css=".call").click(timeout=self.timeout_ms)
+            return
+        self._button(css=".raise").click(timeout=self.timeout_ms)
+        panel = "form:has(button.default-bet-button) "
+        box = self.page.locator(panel + "input:not([type=submit]):not([type=checkbox]):visible").first
+        if command.all_in:
+            self.page.locator("button.default-bet-button:not([disabled])").filter(
+                has_text=re.compile(r"^\s*All In\s*$", re.I)
+            ).first.click(timeout=self.timeout_ms)
+        else:
+            box.fill(str(command.amount), timeout=self.timeout_ms)
+        box.press("Enter", timeout=self.timeout_ms)
+
+    def _dry(self, command) -> None:
+        css = {
+            "check": ("Check", ""),
+            "fold": ("Fold", ""),
+            "call": (None, ".call"),
+            "raise": (None, ".raise"),
+        }
+        text, extra = css[command.kind]
+        found = (
+            self.page.locator(self.LIVE + extra)
+            .filter(has_text=re.compile(rf"^\s*{re.escape(text)}\b", re.I) if text else re.compile("."))
+            .count()
+        )
+        if command.kind == "raise" and command.all_in and not found:
+            found = self.page.locator(self.LIVE + ".call").count()
+        msg = f"dry-run {command}: {'found' if found else 'NOT FOUND'}"
+        self.log.append(msg)
+        if not found:
+            raise RuntimeError(msg)
