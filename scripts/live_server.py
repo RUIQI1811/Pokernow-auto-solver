@@ -32,9 +32,11 @@ def main() -> None:
         default=Path("live_reads.json"),
         help="each opponent's read is saved here and picked up on the next run",
     )
-    ap.add_argument("--first-read", type=int, default=None, help="early reads every N hands until --refresh")
     ap.add_argument(
-        "--trust-ramp", type=int, default=None, help="reads from fewer than N hands get less trust"
+        "--first-read", type=int, default=50, help="early reads every N hands until --refresh (0: off)"
+    )
+    ap.add_argument(
+        "--trust-ramp", type=int, default=200, help="reads from fewer than N hands get less trust (0: off)"
     )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()
@@ -48,8 +50,8 @@ def main() -> None:
                 lib,
                 args.refresh,
                 reads_file=args.reads,
-                first_read=args.first_read,
-                trust_ramp=args.trust_ramp,
+                first_read=args.first_read or None,
+                trust_ramp=args.trust_ramp or None,
             )
         )
         httpd = serve(service, args.port)
