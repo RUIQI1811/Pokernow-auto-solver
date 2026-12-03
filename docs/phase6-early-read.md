@@ -32,3 +32,27 @@ same read at full trust, apart from the path that led there).
   non-inferiority margin as the beyond-tree change) and no run crashes. Otherwise keep the
   first read at 200.
 * Runs on Ruiqi's PC after the 200bb flop library finishes.
+
+## Result (2026-12-03): adopted for live play
+
+All 6 runs finished (experiments/early-read on Ruiqi's PC, analysis.json). Paired E − B
+over hands 51–200, 18 opponent × seed pairs, 2,700 hands, CI over deck blocks:
+
+| | E − B bb/100 | 95% CI |
+|---|---:|---|
+| **pooled** | **+113.0** | [+41.3, +184.7] |
+| nit | +73.2 | [−44.0, +190.5] |
+| tag | −89.0 | [−185.1, +7.1] |
+| lag | −51.1 | [−190.0, +87.8] |
+| station | +538.6 | [+242.7, +834.4] |
+| maniac | +129.2 | [−50.2, +308.6] |
+| passive | +77.0 | [−62.6, +216.6] |
+
+Per seed: s0 +101.3 [−19.1, +221.6], s10 +62.6 [−57.6, +182.7], s20 +175.1 [+43.3, +306.9].
+
+Lower bound +41.3 ≥ −20 and no agent crash (6 stops were the free-RAM watchdog, each
+resumed from its checkpoint; offset_errors 0; 4 solve_errors, all in arm B), so early
+reads are on for live play (`live_server.py --first-read 50 --trust-ramp 200`). Most of
+the gain is the calling station. TAG was negative in all three seeds (−65, −80, −122)
+and LAG in two of three: watch these on real tables. The bot default
+(`gto_vs_bots.py`) is unchanged.
