@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from apai.core.types import (
     ActionKind,
     ActionRecord,
+    HandHistory,
     LegalActions,
     Observation,
     PlayerView,
@@ -57,9 +58,11 @@ class _Hand:
     bets: list[int] = field(default_factory=list)  # this street, compact seat
     folded: list[bool] = field(default_factory=list)
     stacks: list[int] = field(default_factory=list)
+    over: bool = False
     collected: int = 0  # chips from finished streets
     last_raise: int = 0  # size of the last full bet/raise this street
     to_act: int | None = None  # compact seat
+    turn_acted: bool = False  # the player with the turn already acted on it
 
 
 class HandTracker:
@@ -67,14 +70,23 @@ class HandTracker:
         self.table_id = table_id
         self.hand: _Hand | None = None
         self._count = 0
+        self._skip: tuple[str, ...] | None = None  # hole cards of a hand joined midway
 
     # ------------------------------------------------------------------ api
     def update(self, snap: TableSnapshot) -> list[ActionRecord]:
         """Feed one reading; returns the actions it revealed."""
         if self._is_new_hand(snap):
-            return self._start(snap)
+            if snap.hand_over or not snap.hole_cards or snap.hole_cards == self._skip:
+                return []
+            try:
+                return self._start(snap)
+            except TrackerError:
+                # joined in the middle of a hand: wait for the next one
+                self.hand, self._skip = None, snap.hole_cards
+                return []
         h = self.hand
-        assert h is not None
+        if h is None or h.over:
+            return []
         new: list[ActionRecord] = []
         street = _STREET_BY_BOARD.get(len(snap.board))
         if street is None:
@@ -84,8 +96,14 @@ class HandTracker:
             # then close any checks that ended it
             new += self._close_street(snap)
             self._advance(street, snap.board)
+        elif sum(h.bets) and all(snap.seat(c).bet == 0 for c in h.chairs):
+            # bets pulled into the pot without a new card: all-in run-out or hand end
+            h.collected += sum(h.bets)
+            h.bets = [0] * len(h.chairs)
         new += self._diff(snap)
-        h.to_act = self._seat(snap.to_act) if snap.to_act is not None else None
+        if snap.hand_over:
+            h.over = True
+        self._set_turn(snap)
         return new
 
     def observation(self, snap: TableSnapshot) -> Observation:
@@ -137,6 +155,30 @@ class HandTracker:
             facing_bet=top > 0,
         )
 
+    def history(self) -> HandHistory | None:
+        """Public history of the current (or just finished) hand: no hole cards at all,
+        so it is safe to feed to opponent models. Payoffs are unknown here (empty)."""
+        h = self.hand
+        if h is None:
+            return None
+        return HandHistory(
+            hand_id=h.hand_id,
+            table_id=self.table_id,
+            deck_seed=None,
+            players=list(h.names),
+            button=h.button,
+            small_blind=h.small_blind,
+            big_blind=h.big_blind,
+            starting_stacks=list(h.start_stacks),
+            hole_cards={},
+            board=list(h.board),
+            actions=list(h.actions),
+        )
+
+    @property
+    def hand_finished(self) -> bool:
+        return self.hand is not None and self.hand.over
+
     def seat_of_chair(self, chair: int) -> int:
         return self._seat(chair)
 
@@ -151,6 +193,8 @@ class HandTracker:
     def _is_new_hand(self, snap: TableSnapshot) -> bool:
         h = self.hand
         if h is None:
+            return True
+        if h.over and not snap.hand_over and not snap.board:
             return True
         if snap.hand_number is not None:
             return h.hand_id != self._hand_id(snap)
@@ -196,8 +240,15 @@ class HandTracker:
         h.last_raise = h.big_blind
         # anything else already in (a fast first action) is a normal diff
         out += self._diff(snap)
-        h.to_act = self._seat(snap.to_act) if snap.to_act is not None else None
+        self._set_turn(snap)
         return out
+
+    def _set_turn(self, snap: TableSnapshot) -> None:
+        h = self.hand
+        assert h is not None
+        new = self._seat(snap.to_act) if snap.to_act is not None else None
+        if new != h.to_act:
+            h.to_act, h.turn_acted = new, False
 
     def _put(self, seat: int, kind: ActionKind, delta: int) -> ActionRecord:
         h = self.hand
@@ -215,6 +266,8 @@ class HandTracker:
             all_in=h.stacks[seat] == 0,
         )
         h.actions.append(rec)
+        if seat == h.to_act and kind not in (ActionKind.POST_SB, ActionKind.POST_BB):
+            h.turn_acted = True
         return rec
 
     def _order(self, start: int | None) -> list[int]:
@@ -252,7 +305,7 @@ class HandTracker:
                 out.append(self._record(seat, ActionKind.FOLD))
                 acted.add(seat)
         # the turn moved on without a visible change by the player who had it
-        if h.to_act is not None and h.to_act not in acted and snap.to_act is not None:
+        if h.to_act is not None and not h.turn_acted and h.to_act not in acted and snap.to_act is not None:
             new_to = self._seat(snap.to_act)
             if new_to != h.to_act and self._can_check(h.to_act):
                 out.append(self._record(h.to_act, ActionKind.CHECK))
@@ -268,6 +321,8 @@ class HandTracker:
         assert h is not None
         rec = ActionRecord(street=h.street, seat=seat, kind=kind, amount=0, to_amount=h.bets[seat])
         h.actions.append(rec)
+        if seat == h.to_act:
+            h.turn_acted = True
         return rec
 
     def _close_street(self, snap: TableSnapshot) -> list[ActionRecord]:
@@ -280,7 +335,7 @@ class HandTracker:
         h = self.hand
         assert h is not None
         out = []
-        if h.to_act is not None and self._can_check(h.to_act):
+        if h.to_act is not None and not h.turn_acted and self._can_check(h.to_act):
             # the street can only end on a check if everybody matched
             live = [i for i in range(len(h.chairs)) if not h.folded[i]]
             if all(h.bets[i] == max(h.bets) or h.stacks[i] == 0 for i in live):
@@ -295,6 +350,7 @@ class HandTracker:
         h.street = street
         h.board = board
         h.last_raise = 0
+        h.turn_acted = False
         n = len(h.chairs)
         # postflop the first live player after the button acts first
         h.to_act = None

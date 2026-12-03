@@ -33,6 +33,7 @@ class TableSnapshot:
     big_blind: int
     to_act: int | None
     hand_number: int | None = None
+    hand_over: bool = False  # the table is showing a finished hand (winner marked)
 
     def seat(self, s: int) -> SeatSnapshot:
         for x in self.seats:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -43,6 +44,20 @@ class Agent(Protocol):
     def act(self, obs: Observation) -> Action: ...
 
 
+def describe(cmd: Command, obs: Observation) -> str:
+    """The suggestion in words, e.g. "加注到 6（3bb）"."""
+    if cmd.kind == "fold":
+        return "建议：弃牌"
+    if cmd.kind == "check":
+        return "建议：过牌"
+    if cmd.kind == "call":
+        return f"建议：跟注 {obs.legal.call_amount}"
+    assert cmd.amount is not None
+    word = "加注到" if obs.legal.facing_bet else "下注"
+    bb = cmd.amount / obs.big_blind
+    return f"建议：{word} {cmd.amount}（{bb:g}bb）" + ("，全下" if cmd.all_in else "")
+
+
 def to_command(action: Action, legal: LegalActions) -> Command:
     """Map an agent action to a legal button press."""
     k = action.kind
@@ -70,7 +85,9 @@ class LiveSession:
         mode: Literal["suggest", "auto"] = "suggest",
         stable_reads: int = 2,
         tracker: HandTracker | None = None,
+        show: Callable[[str], None] = print,
     ) -> None:
+        self.show = show
         self.source = source
         self.executor = executor
         self.agent = agent
@@ -101,16 +118,19 @@ class LiveSession:
             return None
         self._done.add(key)
         obs = self.tracker.observation(snap)
-        action = self.agent.act(obs)
+        try:
+            action = self.agent.act(obs)
+        except Exception:
+            log.exception("agent failed at %s", key)
+            self.show("求解出错，这一手请自己决定")
+            return None
         cmd = to_command(action, obs.legal)
         self.decisions.append((obs, action, cmd))
         log.info("decision %s -> %s (%s mode)", action, cmd, self.mode)
         if self.mode == "auto":
             self.executor.press(cmd, obs.legal)
         else:
-            print(
-                f"[建议] {h.hand_id} {h.street.value}: {cmd.kind}" + (f" {cmd.amount}" if cmd.amount else "")
-            )
+            self.show(describe(cmd, obs))
         return cmd
 
     def run(self, poll_seconds: float = 0.25) -> None:
