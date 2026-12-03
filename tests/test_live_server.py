@@ -55,7 +55,7 @@ def test_http_roundtrip():
             f"http://127.0.0.1:{port}/state", data=json.dumps(RAW[2]).encode(), method="POST"
         )
         with urllib.request.urlopen(req, timeout=5) as r:
-            assert "text" in json.loads(r.read())
+            assert set(json.loads(r.read())) == {"text", "seated"}
     finally:
         svc.stop()
         httpd.shutdown()

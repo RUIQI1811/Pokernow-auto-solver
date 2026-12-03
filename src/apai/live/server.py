@@ -112,7 +112,8 @@ def make_handler(service: SuggestService):
                 self.send_error(400)
                 return
             service.source.put(raw)
-            body = json.dumps({"text": service.current()}, ensure_ascii=False).encode()
+            seated = service.source.read() is not None
+            body = json.dumps({"text": service.current(), "seated": seated}, ensure_ascii=False).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

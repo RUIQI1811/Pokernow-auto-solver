@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         apai PokerNow suggestions
 // @namespace    apai
-// @version      0.1
+// @version      0.2
 // @description  Shows the local solver's suggestion for YOUR seat. Reads only what your screen shows; never clicks. Private tables where everyone knows only.
 // @match        https://www.pokernow.com/games/*
 // @match        https://www.pokernow.club/games/*
@@ -36,17 +36,23 @@
   };
 })();
 
-  function show(text) {
+  function show(text, idle) {
     let box = document.getElementById('apai-suggest');
     if (!box) {
       box = document.createElement('div');
       box.id = 'apai-suggest';
-      box.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999;padding:8px 12px;' +
-        'background:#111c;color:#ffe066;font:bold 18px sans-serif;border-radius:6px;pointer-events:none';
       document.body.appendChild(box);
     }
+    box.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999;padding:6px 10px;border-radius:6px;' +
+      'pointer-events:none;background:#111c;font-family:sans-serif;' +
+      (idle ? 'color:#aaa;font-size:12px;' : 'color:#ffe066;font-size:18px;font-weight:bold;');
     box.textContent = text;
-    box.style.display = text ? 'block' : 'none';
+  }
+
+  function render(r) {
+    if (r.text) show(r.text, false);
+    else if (r.seated) show('apai：已连接，等你的回合', true);
+    else show('apai：已连接，还没认出你的座位和底牌', true);
   }
 
   let busy = false;
@@ -61,8 +67,8 @@
       data: JSON.stringify(state),
       headers: { 'Content-Type': 'application/json' },
       timeout: 2000,
-      onload: r => { busy = false; try { show(JSON.parse(r.responseText).text || ''); } catch (e) {} },
-      onerror: () => { busy = false; show('apai：本地程序没开'); },
+      onload: r => { busy = false; try { render(JSON.parse(r.responseText)); } catch (e) {} },
+      onerror: () => { busy = false; show('apai：本地程序没开', false); },
       ontimeout: () => { busy = false; },
     });
   }, 300);
