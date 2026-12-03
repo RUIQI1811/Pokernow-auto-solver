@@ -1,7 +1,37 @@
 import json
 
 from apai.live.benchmark_agent import BenchmarkAgent
-from tests.test_offset_gto import _hand
+from apai.core.types import ActionKind as K
+from apai.core.types import ActionRecord, HandHistory, Street
+
+P, F = Street.PREFLOP, Street.FLOP
+
+
+def _hand(i):
+    # HU: a (button) raises, b calls; flop b checks, a bets, b folds
+    acts = [
+        (P, 0, K.POST_SB, 1),
+        (P, 1, K.POST_BB, 2),
+        (P, 0, K.RAISE, 6),
+        (P, 1, K.CALL, 6),
+        (F, 1, K.CHECK, 0),
+        (F, 0, K.BET, 4),
+        (F, 1, K.FOLD, 0),
+    ]
+    return HandHistory(
+        hand_id=f"h{i}",
+        table_id="t",
+        deck_seed=None,
+        players=["a", "b"],
+        button=0,
+        small_blind=1,
+        big_blind=2,
+        starting_stacks=[200, 200],
+        hole_cards={},
+        board=[],
+        actions=[ActionRecord(st, seat, kind, amt, 0) for st, seat, kind, amt in acts],
+        shown={},
+    )
 
 
 def _agent(path, **kw):
