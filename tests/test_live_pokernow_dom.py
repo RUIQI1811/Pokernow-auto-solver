@@ -1,4 +1,4 @@
-"""Replays readings recorded on a real PokerNow table (Ruiqi's private test table,
+"""Replays readings recorded on a real PokerNow table (a private test table,
 2026-12-02, heads-up 1/2, both seats played by hand)."""
 
 import json
@@ -24,36 +24,36 @@ P, C, CH, B, R, F = (
 )
 EXPECTED = {
     ("6h", "Ts"): [
-        ("richi", P, 1),
+        ("villain", P, 1),
         ("apai-bot", ActionKind.POST_BB, 2),
-        ("richi", C, 2),
+        ("villain", C, 2),
         ("apai-bot", CH, 2),
         ("apai-bot", CH, 0),
-        ("richi", CH, 0),
+        ("villain", CH, 0),
         ("apai-bot", CH, 0),
-        ("richi", CH, 0),
+        ("villain", CH, 0),
         ("apai-bot", B, 4),
-        ("richi", F, 0),
+        ("villain", F, 0),
     ],
     ("9d", "9h"): [
-        ("richi", P, 1),
+        ("villain", P, 1),
         ("apai-bot", ActionKind.POST_BB, 2),
-        ("richi", C, 2),
+        ("villain", C, 2),
         ("apai-bot", R, 20),
-        ("richi", C, 20),
+        ("villain", C, 20),
         ("apai-bot", CH, 0),
-        ("richi", B, 218),
+        ("villain", B, 218),
         ("apai-bot", F, 0),
     ],
     ("2h", "6d"): [
-        ("richi", P, 1),
+        ("villain", P, 1),
         ("apai-bot", ActionKind.POST_BB, 2),
-        ("richi", R, 6),
+        ("villain", R, 6),
         ("apai-bot", C, 6),
         ("apai-bot", B, 9),
-        ("richi", C, 9),
+        ("villain", C, 9),
         ("apai-bot", B, 133),
-        ("richi", C, 133),
+        ("villain", C, 133),
     ],
 }
 
