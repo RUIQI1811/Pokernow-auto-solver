@@ -72,6 +72,14 @@ class SuggestService:
         with self._lock:
             return self.text
 
+    def status(self) -> str:
+        """The agent's one-line note on its read of the opponent ("" if it has none)."""
+        try:
+            return self.agent.status() if hasattr(self.agent, "status") else ""
+        except Exception:
+            log.exception("status failed")
+            return ""
+
     def step(self) -> None:
         self.session.step()
         snap = self.source.read()
@@ -113,7 +121,9 @@ def make_handler(service: SuggestService):
                 return
             service.source.put(raw)
             seated = service.source.read() is not None
-            body = json.dumps({"text": service.current(), "seated": seated}, ensure_ascii=False).encode()
+            body = json.dumps(
+                {"text": service.current(), "seated": seated, "status": service.status()}, ensure_ascii=False
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

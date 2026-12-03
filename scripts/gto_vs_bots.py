@@ -80,6 +80,15 @@ def main() -> None:
     ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
     ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
+    ap.add_argument(
+        "--first-read", type=int, default=None, help="offset: early reads every N hands until --refresh"
+    )
+    ap.add_argument(
+        "--trust-ramp",
+        type=int,
+        default=None,
+        help="offset: a read from fewer hands than N gets trust * hands / N",
+    )
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
@@ -161,13 +170,14 @@ def main() -> None:
             )
             tracker = None
             if args.agent == "offset":
-                tracker = ReadTracker(name, refresh=args.refresh)
+                tracker = ReadTracker(name, refresh=args.refresh, first_read=args.first_read)
                 gto = OffsetGtoAgent(
                     client,
                     tracker,
                     trust=args.trust,
                     offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
                     later_cards=args.later_cards,
+                    trust_ramp=args.trust_ramp,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,

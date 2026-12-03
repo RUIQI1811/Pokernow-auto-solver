@@ -186,3 +186,42 @@ def test_raise_beyond_the_tree_is_answered_against_the_continuing_range():
     obs.hole_cards = ("5h", "6h")
     obs.board = ("Kc", "9d", "2s")
     assert agent._beyond_tree(obs, path).kind is ActionKind.FOLD
+
+
+def test_first_read_refreshes_early_then_every_refresh():
+    tr = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    versions = []
+    for i in range(12):
+        tr.observe(_hand(i))
+        versions.append((tr.version, tr.read_hands))
+    # reads at 2, 4 (early), 6, 12 (every refresh); none at 8 or 10
+    assert versions[1] == (1, 2) and versions[3] == (2, 4) and versions[5] == (3, 6)
+    assert versions[9] == (3, 6) and versions[11] == (4, 12)
+
+
+def test_tracker_state_roundtrip_keeps_read_hands():
+    tr = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    for i in range(5):
+        tr.observe(_hand(i))
+    again = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    again.restore(tr.state())
+    assert (again.hands, again.version, again.read_hands) == (5, 2, 4)
+    assert again.summary() == tr.summary()
+    old = tr.state()
+    del old["read_hands"]  # checkpoints written before read_hands existed
+    again.restore(old)
+    assert again.read_hands == 0
+
+
+def test_trust_ramp_scales_trust_by_hands_behind_the_read():
+    import apai.agents.offset_gto as og
+    from apai.solvers.gtopen import GTOpenClient
+
+    tr = ReadTracker("b", refresh=200, first_read=50)
+    agent = og.OffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), tr, trust=0.3, trust_ramp=200)
+    for hands, want in [(50, 0.075), (100, 0.15), (200, 0.3), (400, 0.3)]:
+        tr.read_hands = hands
+        assert abs(agent.effective_trust() - want) < 1e-9
+    agent.trust_ramp = None
+    tr.read_hands = 50
+    assert agent.effective_trust() == 0.3

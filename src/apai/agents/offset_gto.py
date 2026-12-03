@@ -76,13 +76,24 @@ def targets_from_counts(
 class ReadTracker:
     """A read on one opponent from the public histories of the hands seen so far."""
 
-    def __init__(self, opponent: str, refresh: int = 200, min_chances: int = 20, strength: float = 5.0):
+    def __init__(
+        self,
+        opponent: str,
+        refresh: int = 200,
+        min_chances: int = 20,
+        strength: float = 5.0,
+        first_read: int | None = None,
+    ):
+        """``first_read``: also refresh every ``first_read`` hands until ``refresh`` hands
+        (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``."""
         self.opponent = opponent
         self.refresh = refresh
+        self.first_read = first_read
         self.min_chances = min_chances
         self.strength = strength
         self.hands = 0
         self.version = 0  # number of refreshes so far; 0 = no read yet
+        self.read_hands = 0  # hands behind the current read
         self._pending: dict[tuple, RoleCounts] = defaultdict(RoleCounts)
         self._cells: dict[tuple, RoleCounts] = {}
 
@@ -91,9 +102,11 @@ class ReadTracker:
         if table:
             add_counts(self._pending, table)
         self.hands += 1
-        if self.hands % self.refresh == 0:
+        early = self.first_read and self.hands < self.refresh and self.hands % self.first_read == 0
+        if self.hands % self.refresh == 0 or early:
             self._cells = {k: RoleCounts(list(v.counts)) for k, v in self._pending.items()}
             self.version += 1
+            self.read_hands = self.hands
 
     def targets(self) -> Targets | None:
         if not self._cells:
@@ -105,12 +118,14 @@ class ReadTracker:
         return {
             "hands": self.hands,
             "version": self.version,
+            "read_hands": self.read_hands,
             "pending": {"/".join(k): list(v.counts) for k, v in self._pending.items()},
             "cells": {"/".join(k): list(v.counts) for k, v in self._cells.items()},
         }
 
     def restore(self, state: dict) -> None:
         self.hands, self.version = state["hands"], state["version"]
+        self.read_hands = state.get("read_hands", (self.hands // self.refresh) * self.refresh)
         self._pending = defaultdict(RoleCounts)
         for k, v in state["pending"].items():
             self._pending[tuple(k.split("/"))] = RoleCounts(list(v))
@@ -131,6 +146,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         later_cards: int | None = 0,
         base_iterations: dict[Street, int] | None = None,
         resolve_iterations: dict[Street, int] | None = None,
+        trust_ramp: int | None = None,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -141,15 +157,23 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         street (default: the GTO agent's). The ``fit`` locks only need its per-hand EVs to
         pick which hands move, so it can be rougher than a solve that is played.
         ``resolve_iterations``: iterations of the re-solve with the lock, per street
-        (default: the GTO agent's). It starts from the plain solve's regrets."""
+        (default: the GTO agent's). It starts from the plain solve's regrets.
+        ``trust_ramp``: a read from fewer hands than this gets proportionally less trust
+        (``trust * read_hands / trust_ramp``); None: full ``trust`` from the first read."""
         super().__init__(client, name=name, **kwargs)
         self.tracker = tracker
         self.trust = trust
         self.offset_streets = set(offset_streets)
         self.later_cards = later_cards
+        self.trust_ramp = trust_ramp
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
+
+    def effective_trust(self) -> float:
+        if not self.trust_ramp:
+            return self.trust
+        return self.trust * min(1.0, self.tracker.read_hands / self.trust_ramp)
 
     def _start_street(self, obs: Observation) -> bool:
         targets = self.tracker.targets() if obs.street in self.offset_streets else None
@@ -188,7 +212,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         rep = apply_locks(self.client, nodes, targets, check=0)
         if rep.locked:
             # a new spot starts with the dial unset, so the plain GTO solve above ran without it
-            self.client._call("POST", "/api/trust", {"trust": None if self.trust >= 1 else self.trust})
+            trust = self.effective_trust()
+            self.client._call("POST", "/api/trust", {"trust": None if trust >= 1 else trust})
             self.client.solve(
                 max_iterations=self.resolve_iterations[obs.street],
                 target_exploit_pct=self.target_exploit_pct,

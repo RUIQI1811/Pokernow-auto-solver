@@ -26,13 +26,32 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--flop-library", type=Path, default=None)
     ap.add_argument("--refresh", type=int, default=200, help="hands between read updates")
+    ap.add_argument(
+        "--reads",
+        type=Path,
+        default=Path("live_reads.json"),
+        help="each opponent's read is saved here and picked up on the next run",
+    )
+    ap.add_argument("--first-read", type=int, default=None, help="early reads every N hands until --refresh")
+    ap.add_argument(
+        "--trust-ramp", type=int, default=None, help="reads from fewer than N hands get less trust"
+    )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()
     logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
 
     lib = FlopLibrary(args.flop_library) if args.flop_library else None
     with GTOpenServer() as client:
-        service = SuggestService(BenchmarkAgent(client, lib, args.refresh))
+        service = SuggestService(
+            BenchmarkAgent(
+                client,
+                lib,
+                args.refresh,
+                reads_file=args.reads,
+                first_read=args.first_read,
+                trust_ramp=args.trust_ramp,
+            )
+        )
         httpd = serve(service, args.port)
         print(f"建议服务已启动（127.0.0.1:{args.port}）。在 Chrome 里打开牌桌即可，Ctrl+C 退出。", flush=True)
         try:
