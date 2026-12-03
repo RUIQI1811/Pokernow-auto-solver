@@ -33,11 +33,31 @@ _LABEL = {"fold": FOLD, "check": PASSIVE, "call": PASSIVE, "bet": AGGRESSIVE, "r
 
 # (street, role, situation) -> [fold, passive, aggressive] target shares, or None for no read
 Targets = Callable[[str, str, str], "np.ndarray | None"]
+# (street, role, situation) -> (low, high) bounds on those shares (e.g. a confidence box)
+Bounds = Callable[[str, str, str], "tuple[np.ndarray, np.ndarray] | None"]
+
+
+def nearest_in_box(point: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray | None:
+    """The shares closest to ``point`` (Euclidean) with ``lo <= x <= hi`` and ``sum(x) = 1``,
+    or None when no such shares exist. Solved by bisection on the shift ``t`` in
+    ``clip(point + t, lo, hi)``, whose sum grows with ``t``."""
+    point, lo, hi = (np.asarray(x, float) for x in (point, lo, hi))
+    if lo.sum() > 1 + 1e-9 or hi.sum() < 1 - 1e-9:
+        return None
+    a, b = -1.0 - point.max(), 1.0 + 1.0
+    for _ in range(100):
+        t = (a + b) / 2
+        if np.clip(point + t, lo, hi).sum() < 1:
+            a = t
+        else:
+            b = t
+    return np.clip(point + (a + b) / 2, lo, hi)
 
 
 @dataclass
 class LockReport:
     locked: int = 0
+    gated: int = 0  # nodes with a read whose solved strategy was already inside the bounds
     frozen: int = 0
     # per cell: target and reach-weighted achieved [fold, passive, aggressive] after locking
     cells: dict[tuple[str, str, str], dict] = field(default_factory=dict)
@@ -157,6 +177,7 @@ def apply_locks(
     mode: str = "fit",
     weight: float = 1.0,
     check: int = 10,
+    bounds: Bounds | None = None,
 ) -> LockReport:
     """Lock each node of ``nodes`` (from :func:`villain_nodes`) to its cell's read.
 
@@ -170,16 +191,29 @@ def apply_locks(
     with probability p and is otherwise free to answer the hero.
     ``check``: read back the achieved frequencies at up to this many nodes per cell (each
     read-back costs a node walk; 0 skips the check).
+    ``bounds``: per-cell bounds on the read (a confidence box). The node's target becomes
+    the shares inside the box closest to its solved strategy, so the villain is moved off
+    equilibrium only as far as the evidence demands; a node whose solved strategy is already
+    inside the box is frozen as solved (``rep.gated``).
     A node whose cell has no read is frozen as solved.
     """
     rep = LockReport()
     achieved: dict[tuple, list] = {}
     for nd in nodes:
         target = targets(*nd.cell)
+        solved = np.zeros(3)
+        for k, f in zip(nd.kinds, nd.current, strict=True):
+            solved[_LABEL[k]] += f
+        box = bounds(*nd.cell) if (bounds is not None and target is not None) else None
+        if box is not None:
+            near = nearest_in_box(solved, *box)
+            if near is not None:
+                if np.abs(near - solved).max() < 1e-3:
+                    rep.gated += 1
+                    target = None
+                else:
+                    target = near
         if target is not None and weight < 1.0:
-            solved = np.zeros(3)
-            for k, f in zip(nd.kinds, nd.current, strict=True):
-                solved[_LABEL[k]] += f
             target = weight * np.asarray(target, float) + (1 - weight) * solved
         if target is None:
             client._call("POST", "/api/lock", {"path": _steps(nd.path), "mode": {"kind": "freeze"}})
@@ -223,6 +257,7 @@ def lock_villain(
     mode: str = "fit",
     weight: float = 1.0,
     check: int = 10,
+    bounds: Bounds | None = None,
 ) -> LockReport:
     """Walk the solved spot and lock every decision of ``villain`` (0 OOP, 1 IP) to its read:
     :func:`villain_nodes` then :func:`apply_locks`."""

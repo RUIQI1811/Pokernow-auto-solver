@@ -225,3 +225,51 @@ def test_trust_ramp_scales_trust_by_hands_behind_the_read():
     agent.trust_ramp = None
     tr.read_hands = 50
     assert agent.effective_trust() == 0.3
+
+
+def test_bounds_follow_the_same_cells_and_narrow_with_evidence():
+    from apai.agents.offset_gto import bounds_from_counts
+
+    few = {("flop", "caller", "facing_bet"): RoleCounts([2, 18, 0])}
+    many = {("flop", "caller", "facing_bet"): RoleCounts([20, 180, 0])}
+    lo_f, hi_f = bounds_from_counts(few)("flop", "caller", "facing_bet")
+    lo_m, hi_m = bounds_from_counts(many)("flop", "caller", "facing_bet")
+    assert hi_m[FOLD] - lo_m[FOLD] < hi_f[FOLD] - lo_f[FOLD]
+    assert lo_m[FOLD] < 0.1 < hi_m[FOLD]
+    # turn has no counts of its own: falls back like the targets do, or None
+    assert bounds_from_counts(few)("turn", "caller", "facing_bet") is None
+    merged = {**few, ("postflop", "caller", "facing_bet"): RoleCounts([2, 18, 0])}
+    assert bounds_from_counts(merged)("turn", "caller", "facing_bet") is not None
+
+
+def test_ci_level_passes_bounds_to_the_locks(monkeypatch):
+    import apai.agents.offset_gto as og
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.solvers.gtopen import GTOpenClient
+    from apai.solvers.postflop import StreetSolve
+
+    tr = ReadTracker("b")
+    tr._cells = {("postflop", "caller", "facing_bet"): RoleCounts([30, 0, 0])}
+    client = GTOpenClient("http://127.0.0.1:9")
+    agent = og.OffsetGtoAgent(client, tr, trust=0.3, ci_level=0.9)
+
+    def plain(self, obs):
+        self._solve = StreetSolve.__new__(StreetSolve)
+        self._solve._cache = {}
+        return True
+
+    seen = {}
+
+    def locks(*a, **k):
+        seen["bounds"] = k.get("bounds")
+        return type("R", (), {"locked": 0, "gated": 2})()
+
+    monkeypatch.setattr(HeadsUpGtoAgent, "_start_street", plain)
+    monkeypatch.setattr(og, "villain_nodes", lambda *a, **k: ["node"])
+    monkeypatch.setattr(og, "apply_locks", locks)
+    monkeypatch.setattr(og.OffsetGtoAgent, "_player", lambda self, obs, seat: 0)
+    obs = type("Obs", (), {"street": Street.FLOP, "seat": 0, "actions": []})()
+    assert agent._start_street(obs)
+    lo, hi = seen["bounds"]("flop", "caller", "facing_bet")
+    assert hi[FOLD] > lo[FOLD] > 0.5
+    assert agent.stats["offset_gated_nodes"] == 2

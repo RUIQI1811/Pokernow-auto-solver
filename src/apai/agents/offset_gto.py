@@ -30,7 +30,7 @@ from apai.core.types import ActionKind, HandHistory, Observation, Street
 from apai.features.roles import RoleCounts, role_table
 from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenClient, GTOpenError
-from apai.solvers.locking import Targets, apply_locks, villain_nodes
+from apai.solvers.locking import Bounds, Targets, apply_locks, villain_nodes
 from apai.solvers.postflop import StreetSolve
 
 # streets whose decisions are locked in a solve that starts on this street
@@ -73,6 +73,23 @@ def targets_from_counts(
     return targets
 
 
+def bounds_from_counts(
+    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0, level: float = 0.95
+) -> Bounds:
+    """Confidence box per cell (Beta marginals at ``level``), from the same cell as
+    :func:`targets_from_counts` would use."""
+
+    def bounds(street: str, role: str, sit: str):
+        for key in ((street, role, sit), _merged(street, role, sit)):
+            c = cells.get(key)
+            if c is not None and c.n >= min_chances:
+                iv = np.array(estimate(c, sit, strength=strength, level=level).intervals)
+                return iv[:, 0], iv[:, 1]
+        return None
+
+    return bounds
+
+
 class ReadTracker:
     """A read on one opponent from the public histories of the hands seen so far."""
 
@@ -113,6 +130,11 @@ class ReadTracker:
             return None
         return targets_from_counts(self._cells, self.min_chances, self.strength)
 
+    def bounds(self, level: float = 0.95) -> Bounds | None:
+        if not self._cells:
+            return None
+        return bounds_from_counts(self._cells, self.min_chances, self.strength, level)
+
     def state(self) -> dict:
         """Everything needed to continue from here (for checkpoints)."""
         return {
@@ -147,6 +169,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         base_iterations: dict[Street, int] | None = None,
         resolve_iterations: dict[Street, int] | None = None,
         trust_ramp: int | None = None,
+        ci_level: float | None = None,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -159,13 +182,17 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ``resolve_iterations``: iterations of the re-solve with the lock, per street
         (default: the GTO agent's). It starts from the plain solve's regrets.
         ``trust_ramp``: a read from fewer hands than this gets proportionally less trust
-        (``trust * read_hands / trust_ramp``); None: full ``trust`` from the first read."""
+        (``trust * read_hands / trust_ramp``); None: full ``trust`` from the first read.
+        ``ci_level``: lock each villain node only as far as the read's confidence box at this
+        level demands (the box point nearest the solved strategy; see
+        :func:`~apai.solvers.locking.apply_locks`); None: lock to the read itself."""
         super().__init__(client, name=name, **kwargs)
         self.tracker = tracker
         self.trust = trust
         self.offset_streets = set(offset_streets)
         self.later_cards = later_cards
         self.trust_ramp = trust_ramp
+        self.ci_level = ci_level
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
@@ -209,7 +236,9 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             # later_cards=0: lock this street only (the next street re-solves with its own lock)
             streets={obs.street.value} if self.later_cards == 0 else _LOCK_STREETS[obs.street],
         )
-        rep = apply_locks(self.client, nodes, targets, check=0)
+        bounds = self.tracker.bounds(self.ci_level) if self.ci_level else None
+        rep = apply_locks(self.client, nodes, targets, check=0, bounds=bounds)
+        self.stats["offset_gated_nodes"] += getattr(rep, "gated", 0)
         if rep.locked:
             # a new spot starts with the dial unset, so the plain GTO solve above ran without it
             trust = self.effective_trust()

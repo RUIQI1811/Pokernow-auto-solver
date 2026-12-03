@@ -89,6 +89,12 @@ def main() -> None:
         default=None,
         help="offset: a read from fewer hands than N gets trust * hands / N",
     )
+    ap.add_argument(
+        "--ci-level",
+        type=float,
+        default=None,
+        help="offset: lock each node only to the edge of the read's confidence box at this level",
+    )
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
@@ -178,6 +184,7 @@ def main() -> None:
                     offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
                     later_cards=args.later_cards,
                     trust_ramp=args.trust_ramp,
+                    ci_level=args.ci_level,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,
