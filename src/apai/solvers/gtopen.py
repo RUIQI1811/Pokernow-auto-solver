@@ -268,7 +268,12 @@ class GTOpenServer:
         if self.threads:
             env["SOLVER_THREADS"] = str(self.threads)
         self.proc = subprocess.Popen(
-            [str(self.binary)], cwd=self.root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            [str(self.binary)],
+            cwd=self.root,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # no console flash on Windows
         )
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
