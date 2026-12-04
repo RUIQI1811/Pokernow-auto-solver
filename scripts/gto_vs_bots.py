@@ -100,6 +100,13 @@ def main() -> None:
         help="offset: a read from fewer hands than N gets trust * hands / N",
     )
     ap.add_argument(
+        "--trust-max",
+        type=float,
+        default=None,
+        help="offset: past the ramp, trust keeps rising to this at --trust-max-hands",
+    )
+    ap.add_argument("--trust-max-hands", type=int, default=None, help="offset: see --trust-max")
+    ap.add_argument(
         "--ci-level",
         type=float,
         default=None,
@@ -197,6 +204,8 @@ def main() -> None:
                     offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
                     later_cards=args.later_cards,
                     trust_ramp=args.trust_ramp,
+                    trust_max=args.trust_max,
+                    trust_max_hands=args.trust_max_hands,
                     ci_level=args.ci_level,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),

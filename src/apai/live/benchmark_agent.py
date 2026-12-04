@@ -6,7 +6,7 @@ import json
 import logging
 from pathlib import Path
 
-from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, ramped_trust
 from apai.core.types import HandHistory, Observation, Street
 from apai.solvers.postflop import TREES
 
@@ -24,6 +24,8 @@ class BenchmarkAgent:
 
     ``first_read`` / ``trust_ramp``: early reads (see :class:`ReadTracker` and
     :class:`OffsetGtoAgent`); None keeps the benchmark's first read at ``refresh`` hands.
+    ``trust_max`` / ``trust_max_hands``: trust keeps rising past the ramp (see
+    :func:`~apai.agents.offset_gto.ramped_trust`); None stops at 0.3.
     """
 
     def __init__(
@@ -36,11 +38,14 @@ class BenchmarkAgent:
         trust_ramp: int | None = None,
         pure_above: float | None = None,
         tree: str = "default",
+        trust_max: float | None = None,
+        trust_max_hands: int | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
         self.pure_above = pure_above
         self.tree = tree
+        self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -74,6 +79,8 @@ class BenchmarkAgent:
                 base_iterations={Street.FLOP: 20},
                 resolve_iterations={Street.FLOP: 30},
                 trust_ramp=self.trust_ramp,
+                trust_max=self.trust_max,
+                trust_max_hands=self.trust_max_hands,
                 pure_above=self.pure_above,
                 flop_tree=TREES[self.tree][0],
                 later_tree=TREES[self.tree][1],
@@ -118,5 +125,5 @@ class BenchmarkAgent:
         if t.version == 0:
             nxt = self.first_read or self.refresh
             return f"对 {self.opponent}：已记 {t.hands} 手，{nxt} 手后开始针对"
-        trust = TRUST * min(1.0, t.read_hands / self.trust_ramp) if self.trust_ramp else TRUST
+        trust = ramped_trust(TRUST, t.read_hands, self.trust_ramp, self.trust_max, self.trust_max_hands)
         return f"对 {self.opponent}：已记 {t.hands} 手，按 {t.read_hands} 手的判断针对（力度 {trust:.0%}）"

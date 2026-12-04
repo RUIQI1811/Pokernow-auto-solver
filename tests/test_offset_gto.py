@@ -227,6 +227,20 @@ def test_trust_ramp_scales_trust_by_hands_behind_the_read():
     assert agent.effective_trust() == 0.3
 
 
+def test_trust_keeps_rising_past_the_ramp_to_trust_max():
+    import apai.agents.offset_gto as og
+    from apai.solvers.gtopen import GTOpenClient
+
+    tr = ReadTracker("b", refresh=200, first_read=50)
+    agent = og.OffsetGtoAgent(
+        GTOpenClient("http://127.0.0.1:9"), tr, trust=0.3, trust_ramp=200, trust_max=0.6, trust_max_hands=1000
+    )
+    for hands, want in [(50, 0.075), (200, 0.3), (400, 0.375), (600, 0.45), (1000, 0.6), (3000, 0.6)]:
+        tr.read_hands = hands
+        assert abs(agent.effective_trust() - want) < 1e-9
+    assert og.ramped_trust(0.3, 50, None, 0.6, 1000) == 0.315
+
+
 def test_bounds_follow_the_same_cells_and_narrow_with_evidence():
     from apai.agents.offset_gto import bounds_from_counts
 

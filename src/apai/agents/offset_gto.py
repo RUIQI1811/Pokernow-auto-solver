@@ -157,6 +157,26 @@ class ReadTracker:
         return {"/".join(k): list(v.counts) for k, v in sorted(self._cells.items())}
 
 
+def ramped_trust(
+    trust: float,
+    read_hands: int,
+    ramp: int | None,
+    trust_max: float | None = None,
+    max_hands: int | None = None,
+) -> float:
+    """Trust in a read from ``read_hands`` hands.
+
+    Up to ``ramp`` hands it climbs linearly from 0 to ``trust`` (no ramp: ``trust`` at
+    once). With ``trust_max`` / ``max_hands`` it keeps climbing linearly from ``trust`` at
+    ``ramp`` hands to ``trust_max`` at ``max_hands`` hands, and stays there."""
+    t = trust * min(1.0, read_hands / ramp) if ramp else trust
+    if trust_max is not None and max_hands and read_hands > (ramp or 0):
+        start = ramp or 0
+        frac = min(1.0, (read_hands - start) / max(1, max_hands - start))
+        t = trust + (trust_max - trust) * frac
+    return t
+
+
 class OffsetGtoAgent(HeadsUpGtoAgent):
     def __init__(
         self,
@@ -170,6 +190,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         resolve_iterations: dict[Street, int] | None = None,
         trust_ramp: int | None = None,
         ci_level: float | None = None,
+        trust_max: float | None = None,
+        trust_max_hands: int | None = None,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -183,6 +205,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         (default: the GTO agent's). It starts from the plain solve's regrets.
         ``trust_ramp``: a read from fewer hands than this gets proportionally less trust
         (``trust * read_hands / trust_ramp``); None: full ``trust`` from the first read.
+        ``trust_max`` / ``trust_max_hands``: past the ramp, trust keeps rising linearly to
+        ``trust_max`` at ``trust_max_hands`` hands behind the read (see :func:`ramped_trust`).
         ``ci_level``: lock each villain node only as far as the read's confidence box at this
         level demands (the box point nearest the solved strategy; see
         :func:`~apai.solvers.locking.apply_locks`); None: lock to the read itself."""
@@ -193,14 +217,15 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         self.later_cards = later_cards
         self.trust_ramp = trust_ramp
         self.ci_level = ci_level
+        self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
 
     def effective_trust(self) -> float:
-        if not self.trust_ramp:
-            return self.trust
-        return self.trust * min(1.0, self.tracker.read_hands / self.trust_ramp)
+        return ramped_trust(
+            self.trust, self.tracker.read_hands, self.trust_ramp, self.trust_max, self.trust_max_hands
+        )
 
     def _start_street(self, obs: Observation) -> bool:
         targets = self.tracker.targets() if obs.street in self.offset_streets else None

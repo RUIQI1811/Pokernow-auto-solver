@@ -39,6 +39,13 @@ def main() -> None:
         "--trust-ramp", type=int, default=200, help="reads from fewer than N hands get less trust (0: off)"
     )
     ap.add_argument(
+        "--trust-max",
+        type=float,
+        default=0,
+        help="past --trust-ramp, trust keeps rising to this at --trust-max-hands (0: stay at 0.3)",
+    )
+    ap.add_argument("--trust-max-hands", type=int, default=1000, help="see --trust-max")
+    ap.add_argument(
         "--pure-above",
         type=float,
         default=0.8,
@@ -66,6 +73,8 @@ def main() -> None:
                 trust_ramp=args.trust_ramp or None,
                 pure_above=args.pure_above or None,
                 tree=args.tree,
+                trust_max=args.trust_max or None,
+                trust_max_hands=args.trust_max_hands,
             )
         )
         httpd = serve(service, args.port)
