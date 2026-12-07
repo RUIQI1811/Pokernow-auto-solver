@@ -41,7 +41,7 @@ def main() -> None:
     ap.add_argument(
         "--trust-max",
         type=float,
-        default=0,
+        default=0.6,
         help="past --trust-ramp, trust keeps rising to this at --trust-max-hands (0: stay at 0.3)",
     )
     ap.add_argument("--trust-max-hands", type=int, default=1000, help="see --trust-max")
