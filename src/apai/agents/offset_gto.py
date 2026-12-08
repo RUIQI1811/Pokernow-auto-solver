@@ -50,45 +50,78 @@ def _merged(street: str, role: str, sit: str) -> tuple[str, str, str]:
 
 
 def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -> None:
-    """Add one player's ``role_table`` counts to ``cells``, with the all-streets cells."""
+    """Add one player's ``role_table`` counts to ``cells``, with the all-streets cells. A
+    size-split cell also counts toward its unsized cells (all sizes together), which give
+    the starting point of a sized read (see :func:`targets_from_counts`)."""
     for (street, role, sit), c in table.items():
         if street == "preflop":
             continue
-        for key in ((street, role, sit), _merged(street, role, sit)):
+        keys = [(street, role, sit), _merged(street, role, sit)]
+        if "@" in sit:
+            base = base_situation(sit)
+            keys += [(street, role, base), _merged(street, role, base)]
+        for key in keys:
             tgt = cells[key]
             for i, x in enumerate(c.counts):
                 tgt.counts[i] += x
 
 
+def _read_cell(cells, street, role, sit, min_chances):
+    for key in ((street, role, sit), _merged(street, role, sit)):
+        c = cells.get(key)
+        if c is not None and c.n >= min_chances:
+            return c
+    return None
+
+
+def _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior, level=0.95):
+    """Read of a size-split cell. Without ``size_prior``: the sized cell's own counts, with
+    ``min_chances`` (else None). With it: start from the read over all sizes (as without size
+    buckets) and move toward this size's own counts, the all-sizes read weighing as
+    ``size_prior`` chances; no sized evidence yet = the all-sizes read."""
+    base = base_situation(sit)
+    if size_prior and "@" in sit:
+        parent = _read_cell(cells, street, role, base, min_chances)
+        if parent is not None:
+            prior = np.array(estimate(parent, base, strength=strength).probs)
+            own = _read_cell(cells, street, role, sit, min_chances) or cells.get(
+                _merged(street, role, sit), RoleCounts()
+            )
+            return estimate(own, base, prior_mean=prior, strength=size_prior, level=level)
+    c = _read_cell(cells, street, role, sit, min_chances)
+    return None if c is None else estimate(c, base, strength=strength, level=level)
+
+
 def targets_from_counts(
-    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0
+    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0, size_prior: float = 0.0
 ) -> Targets:
     """Read per cell: the street's own cell if it has ``min_chances``, else the all-streets
-    cell, else None (no read: the opponent stays at the solved strategy there)."""
+    cell, else None (no read: the opponent stays at the solved strategy there).
+    ``size_prior``: for size-split cells, see :func:`_sized_estimate`."""
 
     def targets(street: str, role: str, sit: str):
-        for key in ((street, role, sit), _merged(street, role, sit)):
-            c = cells.get(key)
-            if c is not None and c.n >= min_chances:
-                return np.array(estimate(c, base_situation(sit), strength=strength).probs)
-        return None
+        e = _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior)
+        return None if e is None else np.array(e.probs)
 
     return targets
 
 
 def bounds_from_counts(
-    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0, level: float = 0.95
+    cells: dict[tuple, RoleCounts],
+    min_chances: int = 20,
+    strength: float = 5.0,
+    level: float = 0.95,
+    size_prior: float = 0.0,
 ) -> Bounds:
-    """Confidence box per cell (Beta marginals at ``level``), from the same cell as
+    """Confidence box per cell (Beta marginals at ``level``), from the same read as
     :func:`targets_from_counts` would use."""
 
     def bounds(street: str, role: str, sit: str):
-        for key in ((street, role, sit), _merged(street, role, sit)):
-            c = cells.get(key)
-            if c is not None and c.n >= min_chances:
-                iv = np.array(estimate(c, base_situation(sit), strength=strength, level=level).intervals)
-                return iv[:, 0], iv[:, 1]
-        return None
+        e = _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior, level)
+        if e is None:
+            return None
+        iv = np.array(e.intervals)
+        return iv[:, 0], iv[:, 1]
 
     return bounds
 
@@ -104,17 +137,21 @@ class ReadTracker:
         strength: float = 5.0,
         first_read: int | None = None,
         by_size: bool = False,
+        size_prior: float = 0.0,
     ):
         """``first_read``: also refresh every ``first_read`` hands until ``refresh`` hands
         (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``.
         ``by_size``: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger), so a
-        fold rate seen against small bets is never applied to a jam."""
+        fold rate seen against small bets is never applied to a jam.
+        ``size_prior``: with ``by_size``, a size with little data starts from the read over all
+        sizes, which weighs as this many chances (0: no read until the size has its own)."""
         self.opponent = opponent
         self.refresh = refresh
         self.first_read = first_read
         self.min_chances = min_chances
         self.strength = strength
         self.by_size = by_size
+        self.size_prior = size_prior
         self.hands = 0
         self.version = 0  # number of refreshes so far; 0 = no read yet
         self.read_hands = 0  # hands behind the current read
@@ -135,12 +172,12 @@ class ReadTracker:
     def targets(self) -> Targets | None:
         if not self._cells:
             return None
-        return targets_from_counts(self._cells, self.min_chances, self.strength)
+        return targets_from_counts(self._cells, self.min_chances, self.strength, self.size_prior)
 
     def bounds(self, level: float = 0.95) -> Bounds | None:
         if not self._cells:
             return None
-        return bounds_from_counts(self._cells, self.min_chances, self.strength, level)
+        return bounds_from_counts(self._cells, self.min_chances, self.strength, level, self.size_prior)
 
     def state(self) -> dict:
         """Everything needed to continue from here (for checkpoints)."""

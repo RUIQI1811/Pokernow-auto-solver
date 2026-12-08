@@ -311,7 +311,7 @@ def test_read_by_size_never_carries_a_small_bet_fold_rate_to_a_jam():
     s = tr.summary()
     assert s["flop/caller/facing_bet@50"] == [3, 0, 0]
     assert s["postflop/caller/facing_bet@50"] == [3, 0, 0]
-    assert "flop/caller/facing_bet" not in s
+    assert s["flop/caller/facing_bet"] == [3, 0, 0]  # all sizes together: the size_prior base
     tg = tr.targets()
     assert tg("flop", "caller", "facing_bet@50")[FOLD] > 0.5
     assert np.allclose(tg("turn", "caller", "facing_bet@50"), tg("flop", "caller", "facing_bet@50"))
@@ -322,3 +322,19 @@ def test_read_by_size_never_carries_a_small_bet_fold_rate_to_a_jam():
     again = ReadTracker("b", refresh=3, by_size=True)
     again.restore(tr.state())
     assert again.summary() == s
+
+
+def test_size_prior_starts_a_thin_size_from_the_all_sizes_read():
+    tr = ReadTracker("b", refresh=3, min_chances=2, by_size=True, size_prior=10)
+    for i in range(3):
+        tr.observe(_hand(i))  # three folds facing 1/3 pot, nothing at other sizes
+    tg = tr.targets()
+    allsizes = ReadTracker("b", refresh=3, min_chances=2)
+    for i in range(3):
+        allsizes.observe(_hand(i))
+    unsized = allsizes.targets()("flop", "caller", "facing_bet")
+    # no jam seen yet: the jam node gets the all-sizes read, as without size buckets
+    assert np.allclose(tg("flop", "caller", "facing_bet@allin"), unsized)
+    # the size that was seen moves on from it toward its own counts
+    assert tg("flop", "caller", "facing_bet@50")[FOLD] > unsized[FOLD]
+    assert tr.bounds()("flop", "caller", "facing_bet@allin") is not None

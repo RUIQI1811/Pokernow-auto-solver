@@ -112,6 +112,13 @@ def main() -> None:
         help="offset: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger)",
     )
     ap.add_argument(
+        "--size-prior",
+        type=float,
+        default=0.0,
+        help="offset, with --size-buckets: a size with little data starts from the all-sizes "
+        "read, weighing as this many chances (0: no read until the size has its own)",
+    )
+    ap.add_argument(
         "--ci-level",
         type=float,
         default=None,
@@ -202,7 +209,11 @@ def main() -> None:
             tracker = None
             if args.agent == "offset":
                 tracker = ReadTracker(
-                    name, refresh=args.refresh, first_read=args.first_read, by_size=args.size_buckets
+                    name,
+                    refresh=args.refresh,
+                    first_read=args.first_read,
+                    by_size=args.size_buckets,
+                    size_prior=args.size_prior,
                 )
                 gto = OffsetGtoAgent(
                     client,

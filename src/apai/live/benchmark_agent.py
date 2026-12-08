@@ -43,13 +43,14 @@ class BenchmarkAgent:
         trust_max: float | None = None,
         trust_max_hands: int | None = None,
         by_size: bool = False,
+        size_prior: float = 0.0,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
         self.pure_above = pure_above
         self.tree = tree
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
-        self.by_size = by_size
+        self.by_size, self.size_prior = by_size, size_prior
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -64,7 +65,13 @@ class BenchmarkAgent:
     def tracker(self, name: str) -> ReadTracker:
         t = self.trackers.get(name)
         if t is None:
-            t = ReadTracker(name, refresh=self.refresh, first_read=self.first_read, by_size=self.by_size)
+            t = ReadTracker(
+                name,
+                refresh=self.refresh,
+                first_read=self.first_read,
+                by_size=self.by_size,
+                size_prior=self.size_prior,
+            )
             if name in self._saved:
                 t.restore(self._saved[name])
             self.trackers[name] = t

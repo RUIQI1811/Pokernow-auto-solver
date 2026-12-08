@@ -51,6 +51,12 @@ def main() -> None:
         help="keep the read facing a bet per size faced (1/2, 3/4, pot, bigger)",
     )
     ap.add_argument(
+        "--size-prior",
+        type=float,
+        default=0.0,
+        help="with --size-buckets: a size with little data starts from the all-sizes read",
+    )
+    ap.add_argument(
         "--pure-above",
         type=float,
         default=0.8,
@@ -81,6 +87,7 @@ def main() -> None:
                 trust_max=args.trust_max or None,
                 trust_max_hands=args.trust_max_hands,
                 by_size=args.size_buckets,
+                size_prior=args.size_prior,
             )
         )
         httpd = serve(service, args.port)

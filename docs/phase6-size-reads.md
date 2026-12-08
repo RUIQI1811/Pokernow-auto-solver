@@ -69,3 +69,22 @@ thin data at the big sizes:
   −5875 bb, s10 96 hands −2870 bb. Turn jams: station T 201 / S 35 hands (s0).
 * S did fix part of the original problem (nit s0 `allin -> 75` +144 bb), but lost more
   elsewhere, including jams made with a sparse read (`50 -> allin` negative for every bot).
+
+## Second try: sized reads that start from the all-sizes read (Ruiqi chose 2026-12-08)
+
+`--size-prior K` (with `--size-buckets`): a size-split cell's read starts from the read over
+all sizes (the cell `T` uses) and moves toward the counts at that size, the all-sizes read
+weighing as `K` chances. A size never seen plays exactly as `T`; a size seen often plays its
+own read. Without the all-sizes read (fewer than 20 chances) the sized cell is used alone, as
+in the first try.
+
+### Check (decided before running)
+
+* Arm `P` = `S` plus `--size-prior 10`. Same deals, 500 decks per bot, 6 bots, seeds 0 and 10,
+  same benchmark settings; baseline the same TM-T-s0 / TM-T-s10 runs.
+* Measure paired P − T bb/100 over hands 51–1000 (`--from-deck 25`), pooled, per bot, per seed
+  (`scripts/compare_runs.py`).
+* Switch live to `P` if the pooled mean is above 0 and its 95% lower bound is ≥ −20 bb/100,
+  with no agent crash. Otherwise keep `T`.
+* Expectation, not a rule: nit / passive up a little (fewer jams once a few jams were called),
+  station about unchanged (its jams are called, so the jam read stays "calls").
