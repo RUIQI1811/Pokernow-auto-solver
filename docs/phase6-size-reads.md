@@ -52,3 +52,20 @@ Unsized situations (no_bet, donk, probe) are unchanged.
 The loss is much larger than giving up the whole read would cost, so before any retry the
 cause needs a look (likely candidates: sized cells too thin to pass `min_chances`, or the
 size tagged on the solve's villain nodes not matching the size the bot actually faced).
+
+## Why it lost (2026-12-08, `scripts/diag_size_reads.py`, PC `experiments\size-reads\diag-s*.json`)
+
+Not a tagging bug: the sizes on both sides line up (the default tree's flop 1/3 bet lands in
+`@50`, turn 2/3 and river 3/4 in `@75`, pot raises in `@100`, jams in `@allin`). The loss is
+thin data at the big sizes:
+
+* `@allin` (and most `@100`) cells reach 20 chances late or never: station's
+  `turn/limped/facing_bet@allin` has 0 / 0 / 15 chances at hands 200 / 600 / 1000 (merged
+  8 / 17 / 55). Without a read the node stays at GTO, while the `@75` nodes next to it carry
+  the "calls everything" read, so the agent value-bets 3/4 pot instead of jamming.
+* The bot only faces jams when the agent jams, so the read can't build itself up.
+* Where the chips moved: hands where T jammed the turn and S bet 3/4 instead
+  (`allin -> 75`) are the largest item against every bot, e.g. station s0 138 hands
+  −5875 bb, s10 96 hands −2870 bb. Turn jams: station T 201 / S 35 hands (s0).
+* S did fix part of the original problem (nit s0 `allin -> 75` +144 bb), but lost more
+  elsewhere, including jams made with a sparse read (`50 -> allin` negative for every bot).
