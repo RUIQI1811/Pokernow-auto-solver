@@ -33,3 +33,22 @@ Unsized situations (no_bet, donk, probe) are unchanged.
 * Switch live to `S` if the pooled mean is above 0 and its 95% lower bound is ≥ −20 bb/100,
   with no agent crash. Otherwise keep `T`.
 * Expectation, not a rule: nit / passive up, station roughly unchanged (its jams are value).
+
+## Result (2026-12-08; SZ-s0 done 05:39, SZ-s10 ALL_DONE 06:04 PC time)
+
+`scripts/compare_runs.py`, paired S − T, hands 51–1000 (decks 26–500), 6 bots × seeds 0, 10
+= 5700 decks, hole cards matched on every hand (PC `experiments\size-reads\S-minus-T.json`).
+
+* **Pooled: −204.3 bb/100, 95% CI ±38.9** (bootstrap −243.1 to −165.7).
+* Per seed: s0 −198.4 ± 57.0; s10 −210.2 ± 53.1.
+* Per bot: nit −43.4 ± 62.4, tag −138.2 ± 69.3, lag −127.5 ± 77.9, **station −652.4 ±
+  136.4**, maniac −153.9 ± 113.1, passive −110.6 ± 86.0. Every bot negative, nit and
+  passive included (the expectation was that they would gain).
+* Agent's postflop bets/raises to ≥ 50 bb: T 1475 hands (+36 096 bb), S 782 hands
+  (+7 182 bb). Fewer big bets, and far less won with them, against every bot.
+* Health: no agent crash, every match 1000 hands, fallbacks ≤ 3 per match.
+
+**Decision: the pooled mean is below 0, so live play keeps `T`; `--size-buckets` stays off.**
+The loss is much larger than giving up the whole read would cost, so before any retry the
+cause needs a look (likely candidates: sized cells too thin to pass `min_chances`, or the
+size tagged on the solve's villain nodes not matching the size the bot actually faced).
