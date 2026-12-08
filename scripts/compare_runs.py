@@ -71,7 +71,7 @@ def main() -> None:
     jam_chips = args.jam_bb * args.big_blind
     groups: dict[tuple[str, str], list[float]] = {}
     jams: dict = defaultdict(lambda: {"a_hands": 0, "a_chips": 0.0, "b_hands": 0, "b_chips": 0.0})
-    for ra, rb in zip(args.a, args.b):
+    for ra, rb in zip(args.a, args.b, strict=True):
         seed, pa = ra.split("=", 1)
         _, pb = rb.split("=", 1)
         for opp in args.opponents.split(","):
@@ -101,7 +101,12 @@ def main() -> None:
     )
     report = {
         "pooled": stats(pooled, 2, bb)
-        | {"bootstrap95": [round(boots[int(0.025 * len(boots))], 1), round(boots[int(0.975 * len(boots))], 1)]},
+        | {
+            "bootstrap95": [
+                round(boots[int(0.025 * len(boots))], 1),
+                round(boots[int(0.975 * len(boots))], 1),
+            ]
+        },
         "per_opponent": {
             o: stats([x for (oo, _), xs in groups.items() if oo == o for x in xs], 2, bb)
             for o in args.opponents.split(",")
@@ -112,7 +117,8 @@ def main() -> None:
         },
         "per_opponent_seed": {f"{o}/{s}": stats(xs, 2, bb) for (o, s), xs in groups.items()},
         f"postflop_bets_ge_{args.jam_bb}bb": {
-            o: {k: (round(v / bb, 1) if k.endswith("chips") else v) for k, v in d.items()} for o, d in jams.items()
+            o: {k: (round(v / bb, 1) if k.endswith("chips") else v) for k, v in d.items()}
+            for o, d in jams.items()
         },
     }
     text = json.dumps(report, indent=2)
