@@ -107,6 +107,11 @@ def main() -> None:
     )
     ap.add_argument("--trust-max-hands", type=int, default=None, help="offset: see --trust-max")
     ap.add_argument(
+        "--size-buckets",
+        action="store_true",
+        help="offset: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger)",
+    )
+    ap.add_argument(
         "--ci-level",
         type=float,
         default=None,
@@ -196,7 +201,9 @@ def main() -> None:
             )
             tracker = None
             if args.agent == "offset":
-                tracker = ReadTracker(name, refresh=args.refresh, first_read=args.first_read)
+                tracker = ReadTracker(
+                    name, refresh=args.refresh, first_read=args.first_read, by_size=args.size_buckets
+                )
                 gto = OffsetGtoAgent(
                     client,
                     tracker,

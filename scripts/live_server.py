@@ -46,6 +46,11 @@ def main() -> None:
     )
     ap.add_argument("--trust-max-hands", type=int, default=1000, help="see --trust-max")
     ap.add_argument(
+        "--size-buckets",
+        action="store_true",
+        help="keep the read facing a bet per size faced (1/2, 3/4, pot, bigger)",
+    )
+    ap.add_argument(
         "--pure-above",
         type=float,
         default=0.8,
@@ -75,6 +80,7 @@ def main() -> None:
                 tree=args.tree,
                 trust_max=args.trust_max or None,
                 trust_max_hands=args.trust_max_hands,
+                by_size=args.size_buckets,
             )
         )
         httpd = serve(service, args.port)

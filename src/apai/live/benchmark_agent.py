@@ -26,6 +26,8 @@ class BenchmarkAgent:
     :class:`OffsetGtoAgent`); None keeps the benchmark's first read at ``refresh`` hands.
     ``trust_max`` / ``trust_max_hands``: trust keeps rising past the ramp (see
     :func:`~apai.agents.offset_gto.ramped_trust`); None stops at 0.3.
+    ``by_size``: reads facing a bet kept per size faced (see :class:`ReadTracker`). Saved
+    reads count only from hands observed with the same setting.
     """
 
     def __init__(
@@ -40,12 +42,14 @@ class BenchmarkAgent:
         tree: str = "default",
         trust_max: float | None = None,
         trust_max_hands: int | None = None,
+        by_size: bool = False,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
         self.pure_above = pure_above
         self.tree = tree
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
+        self.by_size = by_size
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -60,7 +64,7 @@ class BenchmarkAgent:
     def tracker(self, name: str) -> ReadTracker:
         t = self.trackers.get(name)
         if t is None:
-            t = ReadTracker(name, refresh=self.refresh, first_read=self.first_read)
+            t = ReadTracker(name, refresh=self.refresh, first_read=self.first_read, by_size=self.by_size)
             if name in self._saved:
                 t.restore(self._saved[name])
             self.trackers[name] = t

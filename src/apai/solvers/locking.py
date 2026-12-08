@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from apai.features.decisions import AGGRESSIVE, FOLD, PASSIVE
+from apai.features.roles import sized
 from apai.solvers.gtopen import GTOpenClient
 
 STREETS = ("flop", "turn", "river")
@@ -118,6 +119,7 @@ def villain_nodes(
     preflop_aggressor: int | None,
     max_cards: int | None = None,
     streets: set[str] | None = None,
+    pot: float | None = None,
 ) -> list[VillainNode]:
     """Every decision of ``villain`` (0 OOP, 1 IP) in the solved spot, with its cell.
 
@@ -128,11 +130,24 @@ def villain_nodes(
     ``max_cards``: follow only this many cards (spread over the deck) at each chance node.
     ``streets``: only these streets' decisions (others are left free; the walk stops at a
     chance node when no later street is wanted).
+    ``pot``: the spot's starting pot. When given, a node facing a bet gets the size of that
+    bet in its situation (``facing_bet@75``, see :func:`apai.features.roles.sized`), to
+    match a read kept per size.
     """
     role = (
         "limped" if preflop_aggressor is None else "aggressor" if villain == preflop_aggressor else "caller"
     )
     out: list[VillainNode] = []
+    root = client._call("POST", "/api/node", {"path": []})
+    root_put = root.get("put")
+
+    def faced(raw: dict) -> float | None:
+        """Size of the bet the villain faces, as a share of the pot before it (heads-up:
+        both players had put in the same before it, so pot before = 2 * villain's total)."""
+        if pot is None or root_put is None:
+            return None
+        tot = [pot / 2 + raw["put"][i] - root_put[i] for i in (0, 1)]
+        return (tot[1 - villain] - tot[villain]) / max(2 * tot[villain], 1e-9)
 
     def visit(path: tuple, street: int, raises: int, aggr_acted: bool) -> None:
         raw = client._call("POST", "/api/node", {"path": _steps(path)})
@@ -157,6 +172,8 @@ def villain_nodes(
                 situation = "probe" if aggr_acted else "donk"
             else:
                 situation = "no_bet"
+            if raises:
+                situation = sized(situation, faced(raw))
             cell = (STREETS[st], role, situation)
             if streets is None or cell[0] in streets:
                 out.append(VillainNode(path, kinds, node_freqs(raw, player), cell))
@@ -165,7 +182,6 @@ def villain_nodes(
             acted = aggr_acted or (preflop_aggressor is not None and player == preflop_aggressor)
             visit(path + (("action", i),), street, r, acted)
 
-    root = client._call("POST", "/api/node", {"path": []})
     visit((), root["street"], 0, False)
     return out
 

@@ -287,3 +287,38 @@ def test_ci_level_passes_bounds_to_the_locks(monkeypatch):
     lo, hi = seen["bounds"]("flop", "caller", "facing_bet")
     assert hi[FOLD] > lo[FOLD] > 0.5
     assert agent.stats["offset_gated_nodes"] == 2
+
+
+def test_size_buckets_follow_the_pokernow_buttons():
+    from apai.features.roles import size_bucket
+
+    assert [size_bucket(f) for f in (0.33, 0.5, 0.66, 0.75, 1.0, 1.4, 1.5, 8)] == [
+        "50",
+        "50",
+        "75",
+        "75",
+        "100",
+        "100",
+        "allin",
+        "allin",
+    ]
+
+
+def test_read_by_size_never_carries_a_small_bet_fold_rate_to_a_jam():
+    tr = ReadTracker("b", refresh=3, min_chances=2, by_size=True)
+    for i in range(3):
+        tr.observe(_hand(i))  # b folds to a 4-chip bet into 12: a 1/3-pot bet -> "50"
+    s = tr.summary()
+    assert s["flop/caller/facing_bet@50"] == [3, 0, 0]
+    assert s["postflop/caller/facing_bet@50"] == [3, 0, 0]
+    assert "flop/caller/facing_bet" not in s
+    tg = tr.targets()
+    assert tg("flop", "caller", "facing_bet@50")[FOLD] > 0.5
+    assert np.allclose(tg("turn", "caller", "facing_bet@50"), tg("flop", "caller", "facing_bet@50"))
+    # no read at other sizes: those nodes stay at the solved strategy
+    assert tg("flop", "caller", "facing_bet@allin") is None
+    assert tg("flop", "caller", "facing_bet@100") is None
+    assert tg("flop", "caller", "donk") is not None  # unsized situations as before
+    again = ReadTracker("b", refresh=3, by_size=True)
+    again.restore(tr.state())
+    assert again.summary() == s

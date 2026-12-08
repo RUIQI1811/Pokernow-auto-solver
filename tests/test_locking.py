@@ -82,3 +82,56 @@ def test_apply_locks_with_bounds_moves_only_to_the_box_edge_and_gates_the_rest()
     freqs = calls[0][1]["mode"]["freqs"]
     assert np.isclose(freqs[0], 0.2)  # fold only down to the box edge, not to the read's 10%
     assert calls[1][1]["mode"] == {"kind": "freeze"}
+
+
+def test_villain_nodes_tag_the_size_faced_when_the_pot_is_given():
+    from apai.solvers.locking import villain_nodes
+
+    # flop root (pot 12, each has put 6): OOP villain (0) checks, IP hero bets 9 (3/4 pot)
+    # or 30 (all in): villain then faces a bet of that size
+    put = {
+        (): [6, 6],
+        ((0,)): [6, 6],
+        ((0, 0)): [6, 15],
+        ((0, 1)): [6, 36],
+    }
+    tree = {
+        (): {"node_type": "action", "player": 0, "street": 0, "actions": [{"kind": "check"}]},
+        (0,): {
+            "node_type": "action",
+            "player": 1,
+            "street": 0,
+            "actions": [{"kind": "bet"}, {"kind": "bet"}],
+        },
+        (0, 0): {
+            "node_type": "action",
+            "player": 0,
+            "street": 0,
+            "actions": [{"kind": "fold"}, {"kind": "call"}],
+        },
+        (0, 1): {
+            "node_type": "action",
+            "player": 0,
+            "street": 0,
+            "actions": [{"kind": "fold"}, {"kind": "call"}],
+        },
+    }
+
+    class Client:
+        def _call(self, method, path, body):
+            key = tuple(s["index"] for s in body["path"])
+            if key not in tree:
+                return {"node_type": "terminal"}
+            raw = dict(tree[key], put=put[key])
+            n = len(raw["actions"])
+            raw["players"] = [{"hands": [{"strategy": [1 / n] * n, "weight": 1, "reach": 1}]}] * 2
+            return raw
+
+    cells = [nd.cell for nd in villain_nodes(Client(), 0, None, pot=12)]
+    assert cells == [
+        ("flop", "limped", "no_bet"),
+        ("flop", "limped", "facing_bet@75"),
+        ("flop", "limped", "facing_bet@allin"),
+    ]
+    plain = [nd.cell for nd in villain_nodes(Client(), 0, None)]
+    assert plain[1] == ("flop", "limped", "facing_bet")

@@ -27,7 +27,7 @@ import numpy as np
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.core.types import ActionKind, HandHistory, Observation, Street
-from apai.features.roles import RoleCounts, role_table
+from apai.features.roles import RoleCounts, base_situation, role_table
 from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenClient, GTOpenError
 from apai.solvers.locking import Bounds, Targets, apply_locks, villain_nodes
@@ -42,8 +42,11 @@ _LOCK_STREETS = {
 
 
 def _merged(street: str, role: str, sit: str) -> tuple[str, str, str]:
-    """The all-streets cell a (street, role, situation) cell falls back to."""
-    return ("postflop", role, "facing_bet" if sit.startswith("facing") else sit)
+    """The all-streets cell a (street, role, situation) cell falls back to. A size-split
+    situation (``facing_raise@75``) keeps its size: it falls back to the same size only."""
+    base, _, size = sit.partition("@")
+    base = "facing_bet" if base.startswith("facing") else base
+    return ("postflop", role, f"{base}@{size}" if size else base)
 
 
 def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -> None:
@@ -67,7 +70,7 @@ def targets_from_counts(
         for key in ((street, role, sit), _merged(street, role, sit)):
             c = cells.get(key)
             if c is not None and c.n >= min_chances:
-                return np.array(estimate(c, sit, strength=strength).probs)
+                return np.array(estimate(c, base_situation(sit), strength=strength).probs)
         return None
 
     return targets
@@ -83,7 +86,7 @@ def bounds_from_counts(
         for key in ((street, role, sit), _merged(street, role, sit)):
             c = cells.get(key)
             if c is not None and c.n >= min_chances:
-                iv = np.array(estimate(c, sit, strength=strength, level=level).intervals)
+                iv = np.array(estimate(c, base_situation(sit), strength=strength, level=level).intervals)
                 return iv[:, 0], iv[:, 1]
         return None
 
@@ -100,14 +103,18 @@ class ReadTracker:
         min_chances: int = 20,
         strength: float = 5.0,
         first_read: int | None = None,
+        by_size: bool = False,
     ):
         """``first_read``: also refresh every ``first_read`` hands until ``refresh`` hands
-        (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``."""
+        (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``.
+        ``by_size``: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger), so a
+        fold rate seen against small bets is never applied to a jam."""
         self.opponent = opponent
         self.refresh = refresh
         self.first_read = first_read
         self.min_chances = min_chances
         self.strength = strength
+        self.by_size = by_size
         self.hands = 0
         self.version = 0  # number of refreshes so far; 0 = no read yet
         self.read_hands = 0  # hands behind the current read
@@ -115,7 +122,7 @@ class ReadTracker:
         self._cells: dict[tuple, RoleCounts] = {}
 
     def observe(self, hist: HandHistory) -> None:
-        table = role_table([hist.public_view()]).get(self.opponent)
+        table = role_table([hist.public_view()], by_size=self.by_size).get(self.opponent)
         if table:
             add_counts(self._pending, table)
         self.hands += 1
@@ -257,6 +264,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             self.client,
             1 - me,
             self._preflop_aggressor(obs),
+            pot=self._solve.spot.starting_pot if getattr(self.tracker, "by_size", False) else None,
             max_cards=self.later_cards,
             # later_cards=0: lock this street only (the next street re-solves with its own lock)
             streets={obs.street.value} if self.later_cards == 0 else _LOCK_STREETS[obs.street],
