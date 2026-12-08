@@ -11,7 +11,9 @@ from apai.live.tracker import HandTracker
 
 RAW = [
     json.loads(x["s"])
-    for x in json.loads((Path(__file__).parent / "fixtures" / "pokernow_dom_snaps.json").read_text())
+    for x in json.loads(
+        (Path(__file__).parent / "fixtures" / "pokernow_dom_snaps.json").read_text(encoding="utf-8")
+    )
 ]
 
 P, C, CH, B, R, F = (

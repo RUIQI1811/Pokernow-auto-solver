@@ -8,7 +8,10 @@ from apai.live.pokernow_dom import READ_JS
 from apai.live.server import SuggestService, serve
 
 ROOT = Path(__file__).parent.parent
-RAW = [json.loads(x["s"]) for x in json.loads((ROOT / "tests/fixtures/pokernow_dom_snaps.json").read_text())]
+RAW = [
+    json.loads(x["s"])
+    for x in json.loads((ROOT / "tests/fixtures/pokernow_dom_snaps.json").read_text(encoding="utf-8"))
+]
 
 
 class Checker:
@@ -25,7 +28,7 @@ class Checker:
 
 
 def test_userscript_uses_the_same_reader():
-    js = (ROOT / "userscripts/apai-suggest.user.js").read_text()
+    js = (ROOT / "userscripts/apai-suggest.user.js").read_text(encoding="utf-8")
     assert READ_JS.strip() in js
     assert ".click(" not in js and "dispatchEvent" not in js  # suggest-only
 
