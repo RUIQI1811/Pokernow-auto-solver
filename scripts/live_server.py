@@ -19,6 +19,7 @@ from apai.live.benchmark_agent import BenchmarkAgent
 from apai.live.server import SuggestService, serve
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import GTOpenServer
+from apai.solvers.postflop import TREES
 
 
 def main() -> None:
@@ -64,9 +65,9 @@ def main() -> None:
     )
     ap.add_argument(
         "--tree",
-        choices=["default", "pokernow"],
+        choices=sorted(TREES),
         default="default",
-        help="bet sizes; pokernow needs a flop library built with --tree pokernow",
+        help="bet sizes (postflop.TREES); each needs a flop library built with the same --tree",
     )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()

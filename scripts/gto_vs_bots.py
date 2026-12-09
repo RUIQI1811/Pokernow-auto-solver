@@ -78,9 +78,7 @@ def main() -> None:
     ap.add_argument(
         "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
     )
-    ap.add_argument(
-        "--tree", choices=["default", "pokernow"], default="default", help="bet sizes (postflop.TREES)"
-    )
+    ap.add_argument("--tree", choices=sorted(TREES), default="default", help="bet sizes (postflop.TREES)")
     ap.add_argument(
         "--pure-above",
         type=float,

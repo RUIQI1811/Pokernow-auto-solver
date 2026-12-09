@@ -88,3 +88,12 @@ def test_pokernow_tree_uses_only_button_sizes():
     for shape in (flop, later):
         for st in shape.sizes:
             assert set(st.bet) <= {50, 75, 100} and set(st.raise_) <= {100}
+
+
+def test_multi_tree_has_three_bet_sizes_and_no_allin():
+    from apai.solvers.postflop import TREES
+
+    flop, later = TREES["multi"]
+    assert flop.sizes[0].bet == [33, 75, 125] and not flop.add_allin
+    assert all(st.bet == [33, 75, 125] and st.raise_ == [100] for st in later.sizes)
+    assert not later.add_allin

@@ -56,10 +56,26 @@ PN_TURN_RIVER_TREE = TreeShape(
     sizes=[StreetSizes([50], [100]), StreetSizes([50, 75], [100]), StreetSizes([50, 75, 100], [100])],
 )
 
+# Three bet sizes on every street (1/3, 3/4 and 5/4 pot), raise pot, no all-in action
+# (Ruiqi, 2026-12-09): the solve picks the size per board. The flop tree keeps the three
+# sizes on the flop only, with one 3/4-pot bet on later streets to stay small; the turn and
+# river are re-solved live with all three.
+MULTI_SIZES = [33, 75, 125]
+MULTI_FLOP_TREE = TreeShape(
+    sizes=[StreetSizes(MULTI_SIZES, [100]), StreetSizes([75], []), StreetSizes([75], [])],
+    max_raises=1,
+    add_allin=False,
+)
+MULTI_TURN_RIVER_TREE = TreeShape(
+    sizes=[StreetSizes(MULTI_SIZES, [100]) for _ in range(3)],
+    add_allin=False,
+)
+
 # name -> (flop tree, turn/river tree)
 TREES = {
     "default": (FLOP_TREE, TURN_RIVER_TREE),
     "pokernow": (PN_FLOP_TREE, PN_TURN_RIVER_TREE),
+    "multi": (MULTI_FLOP_TREE, MULTI_TURN_RIVER_TREE),
 }
 
 
