@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
 import shutil
 import socket
@@ -32,6 +33,8 @@ import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 PINNED_COMMIT = "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
 
@@ -139,9 +142,14 @@ class GTOpenClient:
         u = urllib.parse.urlsplit(self.base)
         self._host, self._port = u.hostname or "127.0.0.1", u.port or 80
         self._conn: http.client.HTTPConnection | None = None
+        # Called before the next build_spot when the last solve fell back to the CPU although
+        # the server has a GPU (GTOpenServer sets it to restart the server). Not before: the
+        # solved tree is still read node by node after the solve.
+        self.on_gpu_lost = None
+        self._gpu_lost = False
 
     def __getstate__(self) -> dict[str, Any]:
-        return {**self.__dict__, "_conn": None}
+        return {**self.__dict__, "_conn": None, "on_gpu_lost": None}
 
     def close(self) -> None:
         if self._conn is not None:
@@ -179,13 +187,19 @@ class GTOpenClient:
 
     # ---------------------------------------------------------------- postflop
     def build_spot(self, spot: PostflopSpot) -> dict[str, Any]:
+        if self._gpu_lost and self.on_gpu_lost is not None:
+            self._gpu_lost = False
+            self.on_gpu_lost()
         return self._call("POST", "/api/spot", spot.to_json())
 
     def solve(self, max_iterations: int = 1000, target_exploit_pct: float = 0.5, poll: float = 0.05) -> dict:
         self._call(
             "POST", "/api/solve", {"max_iterations": max_iterations, "target_exploit_pct": target_exploit_pct}
         )
-        return self._wait("/api/status", poll)
+        st = self._wait("/api/status", poll)
+        if gpu_lost(st):
+            self._gpu_lost = True
+        return st
 
     def status(self) -> dict[str, Any]:
         return self._call("GET", "/api/status")
@@ -225,6 +239,12 @@ class GTOpenClient:
         raise GTOpenError(f"solve did not finish within {self.timeout}s")
 
 
+def gpu_lost(status: dict[str, Any]) -> bool:
+    """The solve ran on the CPU although the server has a GPU. Seen on Windows after a
+    low-memory episode (CUDA_ERROR_ALREADY_MAPPED): the server never recovers on its own."""
+    return status.get("gpu") is False and bool(status.get("gpu_available")) and bool(status.get("gpu_note"))
+
+
 # -------------------------------------------------------------------- server
 def find_binary() -> Path | None:
     """GTOPEN_BIN, then GTOPEN_DIR/target/release/gto-server, then PATH."""
@@ -262,6 +282,20 @@ class GTOpenServer:
         self.threads = threads
         self.proc: subprocess.Popen | None = None
         self.client = GTOpenClient(f"http://127.0.0.1:{self.port}")
+        self.client.on_gpu_lost = self.restart
+        self.restarts = 0
+        self._last_restart = -1e9
+
+    def restart(self, min_gap: float = 600.0) -> None:
+        """Restart the server (same port, same client), at most once per ``min_gap`` seconds."""
+        now = time.monotonic()
+        if now - self._last_restart < min_gap:
+            return
+        self._last_restart = now
+        log.warning("gto-server fell back to the CPU: restarting it")
+        self.stop()
+        self.start()
+        self.restarts += 1
 
     def start(self, wait: float = 30.0) -> GTOpenClient:
         env = dict(os.environ, PORT=str(self.port), GTOPEN_HOST="127.0.0.1")
