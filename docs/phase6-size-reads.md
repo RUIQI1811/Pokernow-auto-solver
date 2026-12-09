@@ -88,3 +88,21 @@ in the first try.
   with no agent crash. Otherwise keep `T`.
 * Expectation, not a rule: nit / passive up a little (fewer jams once a few jams were called),
   station about unchanged (its jams are called, so the jam read stays "calls").
+
+### Result (2026-12-08; PR-s0 ALL_DONE 20:00, PR-s10 ALL_DONE 20:53 PC time)
+
+Paired P − T, hands 51–1000, 5700 decks (PC `experiments\size-prior\P-minus-T.json`):
+
+* **Pooled: −1.9 bb/100, 95% CI ±17.9** (bootstrap −19.6 to +16.0).
+* Per seed: s0 +0.7 ± 24.8; s10 −4.5 ± 25.8.
+* Per bot: nit +26.4 ± 36.7, tag −36.8 ± 37.8, lag +7.2 ± 37.2, station −23.1 ± 55.1,
+  maniac +1.1 ± 55.6, passive +13.7 ± 35.2. None significant.
+* Agent's postflop bets ≥ 50 bb: nit T 126 hands −155 bb → P 112 hands +430 bb; station
+  475 / 469 hands, about the same chips. The jam fix works where it was meant to, and the
+  first try's collapse is gone.
+* Health: one infrastructure stop (PR-s0 passive, gto-server refused the connection, resumed
+  from deck 100); fallbacks ≤ 0.14%; every match 1000 hands. No agent crash.
+
+**Decision: the pooled mean is not above 0, so live play keeps `T`** (`--size-buckets` and
+`--size-prior` stay off). The change is a wash overall: small gains against nit and passive,
+a small loss against TAG, none outside noise.
