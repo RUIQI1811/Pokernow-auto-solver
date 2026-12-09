@@ -22,3 +22,21 @@ Ruiqi (2026-12-08): run the comparison.
   bets are worth a small cost) and there is no agent crash. Otherwise keep the default tree.
   Unlike the read changes, a mean slightly below 0 is acceptable here: the gain is
   convenience, not chips.
+
+## Result (2026-12-09; PN-s0 ALL_DONE 05:49, PN-s10 05:44 PC time)
+
+Paired N − T, all hands, 6000 decks (PC `experiments\pn-tree\N-minus-T.json`):
+
+* **Pooled: −33.0 bb/100, 95% CI ±25.7** (bootstrap −58.5 to −7.2).
+* Per seed: s0 −28.9 ± 38.1; s10 −37.1 ± 34.5.
+* Per bot: nit +17.8 ± 45.8, tag −18.4 ± 51.7, lag −46.2 ± 60.7, station −64.8 ± 79.7,
+  maniac −45.5 ± 85.5, passive −40.8 ± 40.5. Five of six negative.
+* Speed: 0.75× the default tree's wall time (smaller flop bet, fewer turn/river nodes reached),
+  except maniac (~1.0×).
+* Health: one LOW_RAM watchdog stop per seed (23:44) and a CPU fallback of gto-server from
+  ~02:30 to the 04:10 restart (infrastructure; see 57c722c); fallbacks ≤ 0.32%; every match
+  1000 hands. No agent crash.
+
+**Decision: the lower bound −58.7 is below −20, so live play keeps the default tree.** The
+PokerNow sizes cost about 33 bb/100 against the bots; the default tree's 1/3-pot flop bet
+and single turn/river sizes do better here than the one-click sizes.
