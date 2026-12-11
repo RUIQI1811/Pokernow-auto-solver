@@ -31,3 +31,21 @@ others), built on the new PC with `build_flop_library.py --tree multi`.
   bb/100, and there is no agent crash. Otherwise keep the default tree. (This change is
   meant to win chips, so it uses the usual rule, not the non-inferiority rule of the
   PokerNow-tree check.)
+
+## Result (2026-12-10, stopped early)
+
+Seed 0 finished (M-s0 ALL_DONE 18:21 PC time; one LOW_RAM stop, resumed). Paired M − T,
+all hands, seed 0 only, 3000 decks (PC `experiments\multi-tree\M-minus-T-s0-only.json`):
+
+* **Pooled: −159.7 bb/100, 95% CI ±60.3** (bootstrap −218.8 to −102.0).
+* Per bot: nit −16.9 ± 94.4, tag −165.3 ± 113.8, lag +57.7 ± 124.1, station −584.6 ± 197.5,
+  maniac −190.6 ± 193.6, passive −58.5 ± 124.1.
+* Postflop bets of 50 bb or more: 259 hands for M vs 773 for T; against station M made
+  about +3450 bb in them vs +10002 for T. The tree has no all-in action on the turn and river,
+  so the agent stops getting stacks in for value; most of the loss is there.
+* Speed: about 5.0 s/hand vs about 1.5 for the default tree (3 bet sizes plus raises on the
+  live turn/river solves, and a 2.6× larger flop tree for the offset re-solve).
+
+No second seed could lift the pooled mean above 0, so the check had already failed.
+**Ruiqi chose to stop the test (seed 10 was ended at about 100 hands) and drop this
+direction. Live play keeps the default tree.**
