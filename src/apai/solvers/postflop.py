@@ -71,11 +71,17 @@ MULTI_TURN_RIVER_TREE = TreeShape(
     add_allin=False,
 )
 
+# The same with an all-in action on the turn and river (Ruiqi, 2026-12-11): without it the
+# multi tree lost ~160 bb/100, mostly from not getting stacks in for value. The flop tree is
+# unchanged, so it uses the same flop library (flop_library_multi).
+MULTI_ALLIN_TURN_RIVER_TREE = TreeShape(sizes=[StreetSizes(MULTI_SIZES, [100]) for _ in range(3)])
+
 # name -> (flop tree, turn/river tree)
 TREES = {
     "default": (FLOP_TREE, TURN_RIVER_TREE),
     "pokernow": (PN_FLOP_TREE, PN_TURN_RIVER_TREE),
     "multi": (MULTI_FLOP_TREE, MULTI_TURN_RIVER_TREE),
+    "multi_allin": (MULTI_FLOP_TREE, MULTI_ALLIN_TURN_RIVER_TREE),
 }
 
 

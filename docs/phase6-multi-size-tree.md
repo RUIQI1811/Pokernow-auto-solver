@@ -49,3 +49,13 @@ all hands, seed 0 only, 3000 decks (PC `experiments\multi-tree\M-minus-T-s0-only
 No second seed could lift the pooled mean above 0, so the check had already failed.
 **Ruiqi chose to stop the test (seed 10 was ended at about 100 hands) and drop this
 direction. Live play keeps the default tree.**
+
+## Retry with all-in (plan, 2026-12-11)
+
+Ruiqi (2026-12-11): allow all-in and try again. `TREES["multi_allin"]` = the same flop tree
+(so the same `flop_library_multi`) and turn/river trees with bets 33/75/125, raise pot and an
+all-in action (as the default tree has). Arm `MA` = T + `--tree multi_allin --flop-library
+flop_library_multi`, tags MA-s0 / MA-s10, run one after the other. Same check as above
+(paired MA − T over all hands, adopt if the pooled mean is > 0, the 95% lower bound is
+≥ −20 bb/100 and there is no agent crash). Seed 0 is looked at first; if seed 0 alone makes a
+pooled mean > 0 impossible, the run stops there, as before.

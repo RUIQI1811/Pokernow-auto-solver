@@ -97,3 +97,11 @@ def test_multi_tree_has_three_bet_sizes_and_no_allin():
     assert flop.sizes[0].bet == [33, 75, 125] and not flop.add_allin
     assert all(st.bet == [33, 75, 125] and st.raise_ == [100] for st in later.sizes)
     assert not later.add_allin
+
+
+def test_multi_allin_tree_adds_allin_on_turn_and_river_only():
+    from apai.solvers.postflop import TREES
+
+    flop, later = TREES["multi_allin"]
+    assert flop is TREES["multi"][0]
+    assert later.add_allin and all(st.bet == [33, 75, 125] for st in later.sizes)
