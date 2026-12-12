@@ -5,6 +5,8 @@ def test_gpu_lost_only_when_the_server_has_a_gpu():
     assert gpu_lost({"gpu": False, "gpu_available": True, "gpu_note": "GPU unavailable: cuda: ..."})
     assert not gpu_lost({"gpu": True, "gpu_available": True, "gpu_note": None})
     assert not gpu_lost({"gpu": False, "gpu_available": False, "gpu_note": "no CUDA device"})
+    busy = 'GPU unavailable: cuda: DriverError(CUDA_ERROR_ALREADY_MAPPED, "resource already mapped")'
+    assert gpu_lost({"gpu": False, "gpu_available": False, "gpu_note": busy})
     assert not gpu_lost({"state": "done"})  # older servers say nothing
 
 

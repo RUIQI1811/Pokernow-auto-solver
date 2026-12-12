@@ -241,8 +241,14 @@ class GTOpenClient:
 
 def gpu_lost(status: dict[str, Any]) -> bool:
     """The solve ran on the CPU although the server has a GPU. Seen on Windows after a
-    low-memory episode (CUDA_ERROR_ALREADY_MAPPED): the server never recovers on its own."""
-    return status.get("gpu") is False and bool(status.get("gpu_available")) and bool(status.get("gpu_note"))
+    low-memory episode, or when a game holds the GPU as the server starts
+    (CUDA_ERROR_ALREADY_MAPPED): the server never recovers on its own. A server that started
+    while the GPU was busy can report gpu_available false, so a CUDA error in the note counts
+    too; a machine with no CUDA device does not."""
+    note = str(status.get("gpu_note") or "")
+    if status.get("gpu") is not False or not note:
+        return False
+    return bool(status.get("gpu_available")) or "CUDA_ERROR" in note
 
 
 # -------------------------------------------------------------------- server
