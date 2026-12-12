@@ -59,3 +59,19 @@ flop_library_multi`, tags MA-s0 / MA-s10, run one after the other. Same check as
 (paired MA − T over all hands, adopt if the pooled mean is > 0, the 95% lower bound is
 ≥ −20 bb/100 and there is no agent crash). Seed 0 is looked at first; if seed 0 alone makes a
 pooled mean > 0 impossible, the run stops there, as before.
+
+MA seed 0 (2026-12-11): MA − T −71.5 ± 51.3 bb/100 (bootstrap −122.4 to −20.9); tag −145.1,
+maniac −211.0, station −136.2, passive −17.3, lag +70.5, nit +10.3. Bets of 50 bb or more back
+to 697 hands vs T's 773 (the all-in action fixed that) but won less. MA-s10 paused at
+Ruiqi's request (nit done, tag 291 hands). Note: M and MA ran with `--size-buckets` off, so
+the read facing a bet was shared by all three sizes.
+
+## Size reads with a prior on the three-size tree (plan, 2026-12-11)
+
+Ruiqi (2026-12-11): someone who calls a 1/3-pot bet also tends to call bigger ones, so when
+one size is seen, move the other sizes' reads part of the way too. That is `--size-buckets
+--size-prior 10` (each size keeps its own read, which starts from the all-sizes read weighing
+as 10 chances). On the default tree it was flat (P − T −1.9 ± 17.9); the three-size tree has
+more distinct sizes, so it may matter more. Arm `MAS` = MA + `--size-buckets --size-prior 10`,
+seed 0 first (tag MAS-s0), paired MAS − T over all hands, same adopt rule. Also reported:
+MAS − MA on seed 0.
