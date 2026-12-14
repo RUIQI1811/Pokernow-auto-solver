@@ -35,7 +35,7 @@ from apai.env import TableConfig
 from apai.eval.arena import run_match
 from apai.features.decisions import AGGRESSIVE, FOLD, PASSIVE
 from apai.solvers.gtopen import GTOpenClient, GTOpenServer, PreflopGame
-from apai.solvers.locking import _steps, apply_locks, villain_nodes
+from apai.solvers.locking import _steps, apply_locks, node_freqs, spread, villain_nodes
 from apai.solvers.postflop import TURN_RIVER_TREE, StreetSolve
 from apai.solvers.preflop import PreflopSolution
 
@@ -84,19 +84,36 @@ def shifted(targets, d: float):
     return f
 
 
-def hero_view(client: GTOpenClient, hero: int, aggressor: int, max_cards: int):
-    nodes = villain_nodes(client, hero, aggressor, max_cards=max_cards)
-    freqs, mass = [], []
-    for nd in nodes:
-        raw = client._call("POST", "/api/node", {"path": _steps(nd.path)})
-        hands = raw["players"][hero]["hands"]
-        w = np.array([h["weight"] * h["reach"] for h in hands])
-        freqs.append(nd.current)
-        mass.append(w.sum())
-    first = client._call("POST", "/api/node", {"path": _steps(nodes[0].path)})
-    hands = first["players"][hero]["hands"]
-    per_hand = {h["combo"]: (int(np.argmax(h["strategy"])), h["weight"] * h["reach"]) for h in hands}
-    return [n.path for n in nodes], freqs, np.array(mass), per_hand
+def hero_view(client: GTOpenClient, hero: int, max_cards: int):
+    """Our action frequencies at each of our nodes (one walk), the reach mass there, and the
+    most-played action of each combo at our first decision."""
+    paths, freqs, mass = [], [], []
+    first: dict = {}
+
+    def visit(path: tuple) -> None:
+        raw = client._call("POST", "/api/node", {"path": _steps(path)})
+        kind = raw["node_type"]
+        if kind == "terminal":
+            return
+        if kind == "chance":
+            for card in spread(raw.get("available_cards") or [], max_cards):
+                visit(path + (("card", card),))
+            return
+        if raw["player"] == hero:
+            hands = raw["players"][hero]["hands"]
+            w = np.array([h["weight"] * h["reach"] for h in hands])
+            paths.append(path)
+            freqs.append(node_freqs(raw, hero))
+            mass.append(w.sum())
+            if not first:
+                first.update(
+                    {h["combo"]: (int(np.argmax(h["strategy"])), h["weight"] * h["reach"]) for h in hands}
+                )
+        for i in range(len(raw["actions"])):
+            visit(path + (("action", i),))
+
+    visit(())
+    return paths, freqs, np.array(mass), first
 
 
 def compare(a, b):
@@ -173,7 +190,7 @@ def main() -> None:
                                 if rep.locked:
                                     client._call("POST", "/api/trust", {"trust": trust})
                                     client.solve(max_iterations=args.resolve_iters, target_exploit_pct=0.5)
-                            views[arm] = hero_view(client, hero, aggr, args.max_cards)
+                            views[arm] = hero_view(client, hero, args.max_cards)
                         row = {
                             "bot": bot,
                             "bot_role": role,
