@@ -58,6 +58,13 @@ def main() -> None:
         help="with --size-buckets: a size with little data starts from the all-sizes read",
     )
     ap.add_argument(
+        "--pf-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="flop solves give the opponent the preflop range his preflop read implies "
+        "(docs/phase6-preflop-range.md; --no-pf-reads: the GTO range)",
+    )
+    ap.add_argument(
         "--pure-above",
         type=float,
         default=0.8,
@@ -89,6 +96,7 @@ def main() -> None:
                 trust_max_hands=args.trust_max_hands,
                 by_size=args.size_buckets,
                 size_prior=args.size_prior,
+                pf_reads=args.pf_reads,
             )
         )
         httpd = serve(service, args.port)

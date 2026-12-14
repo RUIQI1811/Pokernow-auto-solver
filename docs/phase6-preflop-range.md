@@ -66,3 +66,42 @@ with a read, the opponent's range comes from his own preflop read instead of GTO
 * Caveat: the bots pick hands in a strict strength order (Chen), which the read's
   strength-order assumption suits better than real players' ranges. A pass is necessary, not
   sufficient; watch live results.
+
+## Result (2026-12-14; PF-s10 ALL_DONE 06:10, PF-s0 ALL_DONE 07:30 PC time)
+
+`scripts/compare_runs.py`, paired R − T, hands 51–1000 (decks 26–500), 6 bots × seeds 0, 10
+= 5700 decks (PC `experiments\pf-range`, baseline `experiments\trust-max\TM-T-s*`).
+
+* **Pooled: +18.2 bb/100, 95% CI −13.1 to +49.5** (bootstrap −12.8 to +49.7).
+* Per seed: s0 +28.2 ± 44.2; s10 +8.1 ± 44.4.
+* Per bot: **nit +66.6 ± 58.8** (both seeds positive), tag +24.1 ± 56.9, lag −0.8 ± 63.1,
+  **station +122.2 ± 109.8**, **maniac −117.9 ± 87.4** (both seeds negative), passive
+  +14.9 ± 69.6.
+* Postflop bets of ≥ 50bb: fewer in R (1276 vs 1475 hands) but they won more against nit
+  (+1218 vs −155 chips) and station (+18227 vs +16156), less against maniac (+9395 vs
+  +11545).
+* Health: both runs finished on the first attempt (no watchdog stops), no solve or offset
+  errors; the read range was used in ~95% of live flop solves.
+
+**Decision: pooled mean > 0 and lower bound −13.1 ≥ −20, so the rule switches live play to
+`R`** (`live_server.py --pf-reads` is now the default; `--no-pf-reads` = before). Watch:
+maniac loses significantly. Likely cause (not proven): a maniac's preflop range is narrowed
+to his raise/call shares, but his postflop aggression is bluff-heavy and does not follow
+hand strength, so treating his bets as coming from a narrower, stronger range makes us fold
+too much. The bots also pick preflop hands in strict strength order, which flatters `R`.
+
+## Robustness check (2026-12-14, `experiments\pf-range\robustness.json`)
+
+`scripts/read_robustness.py` on the TM-T-s0 reads: 6 bots × 4 pots (raised: bot caller /
+raiser; limped: bot BB / SB) × 3 turn boards × trust 0.3 / 0.6 = 144 spots, every read cell
+shifted ±10 points (fold where facing a bet, aggressive where betting).
+
+| trust | read vs GTO: move / flip | ±10 shift: move / flip |
+|---|---|---|
+| 0.3 | 11.8 pt / 37% | 3.6 pt / 6% |
+| 0.6 | 15.7 pt / 41% | 5.1 pt / 9% |
+
+(move = mean |change| of our action frequencies per node, reach-weighted; flip = share of our
+combos whose most-played action changes at our first decision.) A 10-point read error moves
+the strategy about a quarter (station) to two fifths (nit, maniac) as far as the read itself,
+and rarely flips actions: the direction of the adjustment is robust, its size less so.
