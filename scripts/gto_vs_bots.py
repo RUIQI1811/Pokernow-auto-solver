@@ -117,6 +117,12 @@ def main() -> None:
         "read, weighing as this many chances (0: no read until the size has its own)",
     )
     ap.add_argument(
+        "--relative-reads",
+        action="store_true",
+        help="offset: apply the read as a change from each node's solved play, so the bot "
+        "still answers big bets differently from small ones",
+    )
+    ap.add_argument(
         "--ci-level",
         type=float,
         default=None,
@@ -223,6 +229,7 @@ def main() -> None:
                     trust_max=args.trust_max,
                     trust_max_hands=args.trust_max_hands,
                     ci_level=args.ci_level,
+                    relative_reads=args.relative_reads,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,

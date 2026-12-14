@@ -236,6 +236,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ci_level: float | None = None,
         trust_max: float | None = None,
         trust_max_hands: int | None = None,
+        relative_reads: bool = False,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -253,7 +254,10 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ``trust_max`` at ``trust_max_hands`` hands behind the read (see :func:`ramped_trust`).
         ``ci_level``: lock each villain node only as far as the read's confidence box at this
         level demands (the box point nearest the solved strategy; see
-        :func:`~apai.solvers.locking.apply_locks`); None: lock to the read itself."""
+        :func:`~apai.solvers.locking.apply_locks`); None: lock to the read itself.
+        ``relative_reads``: apply the read as a change from each node's solved shares, so a
+        villain who folds less than equilibrium still folds more to big bets than to small
+        ones (see :func:`~apai.solvers.locking.relative_targets`)."""
         super().__init__(client, name=name, **kwargs)
         self.tracker = tracker
         self.trust = trust
@@ -262,6 +266,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         self.trust_ramp = trust_ramp
         self.ci_level = ci_level
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
+        self.relative_reads = relative_reads
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
@@ -307,7 +312,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             streets={obs.street.value} if self.later_cards == 0 else _LOCK_STREETS[obs.street],
         )
         bounds = self.tracker.bounds(self.ci_level) if self.ci_level else None
-        rep = apply_locks(self.client, nodes, targets, check=0, bounds=bounds)
+        rep = apply_locks(self.client, nodes, targets, check=0, bounds=bounds, relative=self.relative_reads)
         self.stats["offset_gated_nodes"] += getattr(rep, "gated", 0)
         if rep.locked:
             # a new spot starts with the dial unset, so the plain GTO solve above ran without it
