@@ -75,3 +75,19 @@ as 10 chances). On the default tree it was flat (P − T −1.9 ± 17.9); the th
 more distinct sizes, so it may matter more. Arm `MAS` = MA + `--size-buckets --size-prior 10`,
 seed 0 first (tag MAS-s0), paired MAS − T over all hands, same adopt rule. Also reported:
 MAS − MA on seed 0.
+
+## Result: size reads with a prior (2026-12-12, seed 0)
+
+MAS-s0 ALL_DONE 2026-12-12 09:59 PC time (paused twice by Ruiqi; nit decks 125–425 probably
+ran on the CPU before a13a8fa, which costs time only). Paired, all hands, 3000 decks
+(PC `experiments\multi-allin-sp\`):
+
+* **MAS − T: −83.2 ± 52.1 bb/100** (bootstrap −135.4 to −32.8). Per bot: nit −8.9, tag −105.6,
+  lag +32.9, station −110.7, maniac −215.0, passive −91.5.
+* **MAS − MA: −11.7 ± 28.7** (bootstrap −40.7 to +17.7): sharing reads between sizes with a
+  prior made no measurable difference on this tree.
+* Bets of 50 bb or more: 643 hands for MAS vs 773 for T and 697 for MA.
+
+**Decision: the check fails (mean < 0, lower bound below −20). Live play keeps the default
+tree; size reads stay off.** The three-size tree loses about 70–80 bb/100 to the default tree
+with or without size reads, mostly against tag, maniac and station.
