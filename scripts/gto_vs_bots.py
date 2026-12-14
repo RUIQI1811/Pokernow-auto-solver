@@ -122,6 +122,12 @@ def main() -> None:
         default=None,
         help="offset: lock each node only to the edge of the read's confidence box at this level",
     )
+    ap.add_argument(
+        "--pf-reads",
+        action="store_true",
+        help="offset: in a flop solve, give the opponent the preflop range his preflop read "
+        "implies (strength order) instead of the GTO range",
+    )
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
@@ -223,6 +229,7 @@ def main() -> None:
                     trust_max=args.trust_max,
                     trust_max_hands=args.trust_max_hands,
                     ci_level=args.ci_level,
+                    pf_reads=args.pf_reads,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,
