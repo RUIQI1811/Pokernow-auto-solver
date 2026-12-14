@@ -91,3 +91,22 @@ ran on the CPU before a13a8fa, which costs time only). Paired, all hands, 3000 d
 **Decision: the check fails (mean < 0, lower bound below −20). Live play keeps the default
 tree; size reads stay off.** The three-size tree loses about 70–80 bb/100 to the default tree
 with or without size reads, mostly against tag, maniac and station.
+
+## Why the three-size tree lost (diagnosis 2026-12-14, MA-s0 vs TM-T-s0)
+
+`scripts/diag_tree_loss.py` and `scripts/diag_size_reads.py`, all hands (PC
+`experiments\multi-allin\diag\`). Paired MA − T: −4288 bb over 6000 hands; turn −2816,
+flop −739, river −733.
+
+* **Flop sizing moved from 1/3 pot to 5/4 pot.** T bet the 1/3-pot size almost every time
+  (station 277 hands, maniac 247). MA mostly bet 125% instead (station 235, maniac 158).
+* **Against maniac, big flop bets got raised and folded.** Agent flop folds went from 174 to
+  303. Hands T took to showdown that MA folded: 72 hands, −2558 bb. T's turn jam line (89
+  hands, +3434 bb) mostly disappeared (35 hands, +668).
+* **Hands T folded that MA took to showdown: −3798 bb overall** (about −36 bb a hand).
+  Largest rows: none→allin and 33%→allin against station and tag.
+* Likely mechanism (not proven): with `--size-buckets` off, the offset lock assumes the bot
+  answers a 125% bet the way it answers a 1/3 bet, so bigger bets look free. With size reads
+  on (MAS) the result did not change, so convergence on the larger tree is the other
+  candidate. Offset lock nodes doubled at the same iteration budget; no exploitability
+  numbers are recorded to check it.
