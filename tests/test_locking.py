@@ -135,3 +135,43 @@ def test_villain_nodes_tag_the_size_faced_when_the_pot_is_given():
     ]
     plain = [nd.cell for nd in villain_nodes(Client(), 0, None)]
     assert plain[1] == ("flop", "limped", "facing_bet")
+
+
+def test_relative_reads_keep_bigger_bets_folded_to_more():
+    from apai.solvers.locking import VillainNode, apply_locks, relative_targets
+
+    kinds = ["fold", "call", "raise"]
+    small = VillainNode(
+        (("action", 0),), kinds, np.array([0.2, 0.7, 0.1]), ("flop", "caller", "facing_bet"), 3.0
+    )
+    big = VillainNode(
+        (("action", 1),), kinds, np.array([0.5, 0.45, 0.05]), ("flop", "caller", "facing_bet"), 1.0
+    )
+    # the read folds half as often as the reach-weighted solved average (0.275)
+    read = np.array([0.1375, 0.79375, 0.06875])
+    rel = relative_targets([small, big], lambda *c: read)
+    ts, tb = rel[id(small)], rel[id(big)]
+    assert np.isclose(ts.sum(), 1) and np.isclose(tb.sum(), 1)
+    assert ts[0] < 0.2 and tb[0] < 0.5  # folds less than equilibrium at both sizes
+    assert tb[0] > ts[0] + 0.15  # but still clearly more to the big bet
+    # the reach-weighted average of the result matches the read's fold share closely
+    avg = (3 * ts + tb) / 4
+    assert abs(avg[0] - read[0]) < 0.03
+
+    calls = []
+
+    class Client:
+        def _call(self, method, path, body):
+            calls.append(body)
+            return {}
+
+    rep = apply_locks(Client(), [small, big], lambda *c: read, check=0, relative=True)
+    assert rep.locked == 2
+    assert calls[1]["mode"]["freqs"][0] > calls[0]["mode"]["freqs"][0]
+
+
+def test_relative_reads_leave_cells_without_a_read_free():
+    from apai.solvers.locking import VillainNode, relative_targets
+
+    nd = VillainNode((), ["check", "bet"], np.array([0.6, 0.4]), ("turn", "caller", "probe"))
+    assert relative_targets([nd], lambda *c: None) == {}

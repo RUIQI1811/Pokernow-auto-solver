@@ -111,6 +111,63 @@ class VillainNode:
     kinds: list[str]
     current: np.ndarray  # solved reach-weighted action frequencies when walked
     cell: tuple[str, str, str]  # (street, role, situation)
+    mass: float = 1.0  # how likely the node is reached (both players' reach), when walked
+
+
+def node_mass(raw: dict) -> float:
+    """Chance of reaching a node: the product of both players' reach-weighted range mass
+    (ignores card removal between the two ranges)."""
+    m = 1.0
+    for p in raw["players"][:2]:
+        m *= sum(h["weight"] * h["reach"] for h in p["hands"])
+    return float(m)
+
+
+def grouped(kinds: list[str], freqs: np.ndarray) -> np.ndarray:
+    """[fold, passive, aggressive] shares from per-action frequencies."""
+    g = np.zeros(3)
+    for k, f in zip(kinds, freqs, strict=True):
+        g[_LABEL[k]] += f
+    return g
+
+
+def relative_targets(
+    nodes: list[VillainNode], targets: Targets, clip: float = 5.0
+) -> dict[tuple, np.ndarray]:
+    """Per node, the read applied as a change from the solved play instead of as fixed shares.
+
+    A read is one set of shares per cell (say, folds 30% facing a bet), but the solved villain
+    already folds more to a big bet than to a small one, and so do real players. Locking every
+    node of the cell to 30% makes big bets look as safe as small ones. Here each node keeps its
+    own solved shares, scaled by ``read / solved average of the cell`` (the average weighted by
+    how often each node is reached): a villain who folds less than equilibrium overall folds
+    less at every size, still more to big bets than to small ones. The scale per action group
+    is clipped to [1/clip, clip]; a group the solve never uses at a node stays unused.
+    """
+    by_cell: dict[tuple, list[VillainNode]] = {}
+    for nd in nodes:
+        by_cell.setdefault(nd.cell, []).append(nd)
+    out: dict[tuple, np.ndarray] = {}
+    for cell, group in by_cell.items():
+        read = targets(*cell)
+        if read is None:
+            continue
+        read = np.asarray(read, float)
+        w = np.array([max(nd.mass, 0.0) for nd in group])
+        if w.sum() <= 0:
+            w = np.ones(len(group))
+        solved = np.array([grouped(nd.kinds, nd.current) for nd in group])
+        avg = (solved * w[:, None]).sum(0) / w.sum()
+        scale = np.clip(read / np.maximum(avg, 1e-6), 1 / clip, clip)
+        scale = np.where(avg > 1e-6, scale, 1.0)
+        for nd, sv in zip(group, solved, strict=True):
+            legal = np.array([any(_LABEL[k] == g for k in nd.kinds) for g in range(3)])
+            t = np.where(legal, sv * scale, 0.0)
+            # a legal group the solve never uses but the read wants (e.g. never raises
+            # here in equilibrium, raises sometimes in the read): give it the read's share
+            t = np.where(legal & (sv < 1e-6) & (avg <= 1e-6), read, t)
+            out[id(nd)] = t / t.sum() if t.sum() > 0 else read
+    return out
 
 
 def villain_nodes(
@@ -176,7 +233,7 @@ def villain_nodes(
                 situation = sized(situation, faced(raw))
             cell = (STREETS[st], role, situation)
             if streets is None or cell[0] in streets:
-                out.append(VillainNode(path, kinds, node_freqs(raw, player), cell))
+                out.append(VillainNode(path, kinds, node_freqs(raw, player), cell, node_mass(raw)))
         for i, k in enumerate(kinds):
             r = raises + (1 if _LABEL[k] == AGGRESSIVE else 0)
             acted = aggr_acted or (preflop_aggressor is not None and player == preflop_aggressor)
@@ -194,6 +251,7 @@ def apply_locks(
     weight: float = 1.0,
     check: int = 10,
     bounds: Bounds | None = None,
+    relative: bool = False,
 ) -> LockReport:
     """Lock each node of ``nodes`` (from :func:`villain_nodes`) to its cell's read.
 
@@ -212,11 +270,17 @@ def apply_locks(
     equilibrium only as far as the evidence demands; a node whose solved strategy is already
     inside the box is frozen as solved (``rep.gated``).
     A node whose cell has no read is frozen as solved.
+    ``relative``: apply the read as a change from each node's solved shares (see
+    :func:`relative_targets`), so the villain still answers big bets differently from small
+    ones; ``bounds`` are not used then.
     """
     rep = LockReport()
     achieved: dict[tuple, list] = {}
+    rel = relative_targets(nodes, targets) if relative else None
+    if rel is not None:
+        bounds = None
     for nd in nodes:
-        target = targets(*nd.cell)
+        target = rel.get(id(nd)) if rel is not None else targets(*nd.cell)
         solved = np.zeros(3)
         for k, f in zip(nd.kinds, nd.current, strict=True):
             solved[_LABEL[k]] += f
