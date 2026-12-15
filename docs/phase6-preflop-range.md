@@ -156,3 +156,21 @@ the live server did before 12-14.
   over bots and seeds. Also G − T and per bot.
 * Switch live to `G` if G − R pooled mean > 0 and its 95% lower bound ≥ −20 bb/100, with no
   agent crash. Otherwise keep `R`.
+
+### Result (2026-12-15; PFA-s10 ALL_DONE 21:18, PFA-s0 21:23 PC time, 12-14)
+
+`scripts/compare_runs.py`, hands 51–1000, 6 bots × seeds 0, 10 = 5700 decks (PC
+`experiments\pf-aggr`, `G-minus-R.json`, `G-minus-T.json`).
+
+* **G − R pooled: +17.9 bb/100, 95% CI ±14.7 (bootstrap +3.2 to +33.0).** Per seed: s0
+  +21.9 ± 22.1, s10 +14.0 ± 19.4.
+* Per bot: **maniac +109.6 ± 87.7** (s0 +135.3, s10 +83.8); lag −1.9 ± 8.7 (s0 had 18
+  blended flop solves from early reads); nit, tag, station, passive exactly 0 (the limit never
+  fired, same play hand for hand).
+* G − T pooled: +36.1 ± 27.9 (bootstrap +8.0 to +63.9); maniac −8.3 ± 20.8 (back to the
+  pre-pf-reads level), nit +66.6, station +122.2 as in R.
+* Health: both runs exit 0 on the first attempt, no offset errors, fallback ≤ 0.1%. Maniac:
+  read range off in 540 / 603 flop solves, blended 60 (s0, early reads).
+
+**Decision: G − R mean > 0 and lower bound +3.2 ≥ −20, so the rule switches live play to `G`**
+(`live_server.py --pf-reads-aggr` now defaults to 0.65,0.75; `off` = R).

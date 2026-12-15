@@ -67,10 +67,10 @@ def main() -> None:
     )
     ap.add_argument(
         "--pf-reads-aggr",
-        default="off",
+        default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
-        "above LOW his read range blends back toward GTO, from HIGH on the GTO range, "
-        "e.g. 0.65,0.75 (docs/phase6-preflop-range.md, Maniac; default off until tested)",
+        "above LOW his read range blends back toward GTO, from HIGH on the GTO range "
+        "(docs/phase6-preflop-range.md, Maniac; 'off': no limit)",
     )
     ap.add_argument(
         "--pure-above",
