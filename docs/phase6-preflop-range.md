@@ -126,7 +126,7 @@ differently. Against the maniac, hands 51–1000, both seeds (1900 hands):
   fewer bluff-catches).
 
 Why the maniac: he bets ~80% of his chances when checked to (nit/passive ~28%, station 33%,
-tag 42%, lag 54%; final reads, both runs), about half of it random bluffs. The postflop
+tag 42%, lag 54%; final reads of PF-s0), about half of it random bluffs. The postflop
 locks put his bet share on his strongest hands; with his range narrowed to the top
 45% preflop, that makes his bets look much stronger than they are, and the solve's whole
 turn/river plan against him shifts. With the wide GTO range the same lock still leaves weak
@@ -141,7 +141,7 @@ full while the opponent's unbet postflop aggression (`ReadTracker.unbet_aggressi
 chances over `no_bet`, `donk`, `probe`, all streets and roles, once there are 20 chances) is
 at most LOW, blended back toward the GTO range above it (each read preflop decision plays
 `w × read + (1 − w) × GTO`), and not used at all from HIGH on. Chosen limits **0.65, 0.75**:
-between lag (0.54) and maniac (0.78–0.80) with room for early-read noise. Default off in
+between lag (0.54) and maniac (0.78) with room for early-read noise. Default off in
 both scripts until tested. Stats: `pf_read_off`, `pf_read_blended`.
 
 Caveat: the limits are set from the one losing bot, so the test mostly checks that nothing
