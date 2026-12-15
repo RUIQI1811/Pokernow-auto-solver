@@ -28,6 +28,8 @@ class BenchmarkAgent:
     :func:`~apai.agents.offset_gto.ramped_trust`); None stops at 0.3.
     ``by_size``: reads facing a bet kept per size faced (see :class:`ReadTracker`). Saved
     reads count only from hands observed with the same setting.
+    ``pf_reads``: the opponent's preflop range from his preflop read (see
+    :class:`OffsetGtoAgent`).
     """
 
     def __init__(
@@ -44,6 +46,7 @@ class BenchmarkAgent:
         trust_max_hands: int | None = None,
         by_size: bool = False,
         size_prior: float = 0.0,
+        pf_reads: bool = False,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -51,6 +54,7 @@ class BenchmarkAgent:
         self.tree = tree
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
         self.by_size, self.size_prior = by_size, size_prior
+        self.pf_reads = pf_reads
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
         self._saved: dict[str, dict] = {}
@@ -92,6 +96,7 @@ class BenchmarkAgent:
                 trust_ramp=self.trust_ramp,
                 trust_max=self.trust_max,
                 trust_max_hands=self.trust_max_hands,
+                pf_reads=self.pf_reads,
                 pure_above=self.pure_above,
                 flop_tree=TREES[self.tree][0],
                 later_tree=TREES[self.tree][1],

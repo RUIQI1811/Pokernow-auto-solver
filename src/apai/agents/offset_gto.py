@@ -32,6 +32,7 @@ from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenClient, GTOpenError
 from apai.solvers.locking import Bounds, Targets, apply_locks, villain_nodes
 from apai.solvers.postflop import StreetSolve
+from apai.solvers.preflop_read import read_ranges
 
 # streets whose decisions are locked in a solve that starts on this street
 _LOCK_STREETS = {
@@ -52,9 +53,13 @@ def _merged(street: str, role: str, sit: str) -> tuple[str, str, str]:
 def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -> None:
     """Add one player's ``role_table`` counts to ``cells``, with the all-streets cells. A
     size-split cell also counts toward its unsized cells (all sizes together), which give
-    the starting point of a sized read (see :func:`targets_from_counts`)."""
+    the starting point of a sized read (see :func:`targets_from_counts`). Preflop cells are
+    kept as they are (no all-streets cell), for the preflop read."""
     for (street, role, sit), c in table.items():
         if street == "preflop":
+            tgt = cells[(street, role, sit)]
+            for i, x in enumerate(c.counts):
+                tgt.counts[i] += x
             continue
         keys = [(street, role, sit), _merged(street, role, sit)]
         if "@" in sit:
@@ -174,6 +179,19 @@ class ReadTracker:
             return None
         return targets_from_counts(self._cells, self.min_chances, self.strength, self.size_prior)
 
+    def preflop_targets(self):
+        """Read per preflop situation (``open``, ``bb_option``, ``vs_open``, ``vs_3bet``):
+        fold / passive / aggressive shares once the situation has ``min_chances``, else None."""
+        if not self._cells:
+            return None
+        cells, n, strength = self._cells, self.min_chances, self.strength
+
+        def targets(sit: str):
+            c = cells.get(("preflop", "preflop", sit))
+            return None if c is None or c.n < n else np.array(estimate(c, sit, strength=strength).probs)
+
+        return targets
+
     def bounds(self, level: float = 0.95) -> Bounds | None:
         if not self._cells:
             return None
@@ -236,6 +254,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ci_level: float | None = None,
         trust_max: float | None = None,
         trust_max_hands: int | None = None,
+        pf_reads: bool = False,
         relative_reads: bool = False,
         **kwargs,
     ) -> None:
@@ -255,6 +274,9 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ``ci_level``: lock each villain node only as far as the read's confidence box at this
         level demands (the box point nearest the solved strategy; see
         :func:`~apai.solvers.locking.apply_locks`); None: lock to the read itself.
+        ``pf_reads``: in a flop solve with a read, give the opponent the preflop range his own
+        preflop read implies instead of the GTO one (:mod:`apai.solvers.preflop_read`), so the
+        postflop locks are fitted onto the range he really brings to the flop.
         ``relative_reads``: apply the read as a change from each node's solved shares, so a
         villain who folds less than equilibrium still folds more to big bets than to small
         ones (see :func:`~apai.solvers.locking.relative_targets`)."""
@@ -266,6 +288,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         self.trust_ramp = trust_ramp
         self.ci_level = ci_level
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
+        self.pf_reads = pf_reads
+        self._pf_targets = None  # preflop read for the flop solve being started
         self.relative_reads = relative_reads
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
@@ -287,17 +311,29 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             self.stats["offset_errors"] += 1
             return super()._start_street(obs)
 
+    def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
+        if self._pf_targets is not None:
+            villain = next(p for p in obs.players if p.seat != obs.seat)
+            ranges = read_ranges(self._pf, pf_path, self._pos(obs, villain.seat), self._pf_targets)
+            if ranges is not None:
+                self.stats["pf_read_ranges"] += 1
+                return ranges
+        return super()._flop_ranges(obs, pf_path, node)
+
     def _offset_street(self, obs: Observation, targets: Targets) -> bool:
         # a stored flop cannot be locked: solve the flop live once there is a read
         self.flop_library = None
         played = self.iterations
         self.iterations = self.base_iterations
+        if self.pf_reads and obs.street is Street.FLOP:
+            self._pf_targets = self.tracker.preflop_targets()
         try:
             if not super()._start_street(obs):
                 return False
         finally:
             self.flop_library = self._library
             self.iterations = played
+            self._pf_targets = None
         if not isinstance(self._solve, StreetSolve):
             return True
         t = time.monotonic()

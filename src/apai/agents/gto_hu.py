@@ -220,7 +220,7 @@ class HeadsUpGtoAgent:
                     self.stats["flop_library_hits"] += 1
                     return True
                 self.stats["flop_library_misses"] += 1
-            ranges = (node.export["range_oop"], node.export["range_ip"])
+            ranges = self._flop_ranges(obs, pf_path, node)
             shape = self.flop_tree
         else:
             prev = self._solve
@@ -249,6 +249,10 @@ class HeadsUpGtoAgent:
         self.stats[f"solves_{obs.street.value}"] += 1
         self.stats[f"solve_seconds_{obs.street.value}"] += time.monotonic() - t
         return True
+
+    def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
+        """(range_oop, range_ip) a live flop solve starts from: the preflop solution's."""
+        return node.export["range_oop"], node.export["range_ip"]
 
     def _replay(self, obs: Observation, street: Street, solve: StreetSolve | LibraryStreet) -> Path | None:
         path: Path = ()
