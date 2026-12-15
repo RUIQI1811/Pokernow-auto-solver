@@ -23,7 +23,7 @@ from pathlib import Path
 
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
-from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, aggr_limits
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
@@ -134,6 +134,13 @@ def main() -> None:
         help="offset: in a flop solve, give the opponent the preflop range his preflop read "
         "implies (strength order) instead of the GTO range",
     )
+    ap.add_argument(
+        "--pf-reads-aggr",
+        default="",
+        help="offset, with --pf-reads: LOW,HIGH limits on the opponent's unbet postflop "
+        "aggression; above LOW his read range blends back toward GTO, from HIGH on it is not "
+        "used (e.g. 0.65,0.75; default: no limit)",
+    )
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
@@ -236,6 +243,7 @@ def main() -> None:
                     trust_max_hands=args.trust_max_hands,
                     ci_level=args.ci_level,
                     pf_reads=args.pf_reads,
+                    pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
                     relative_reads=args.relative_reads,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),

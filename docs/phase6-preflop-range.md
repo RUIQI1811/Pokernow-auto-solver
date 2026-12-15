@@ -105,3 +105,54 @@ shifted ±10 points (fold where facing a bet, aggressive where betting).
 combos whose most-played action changes at our first decision.) A 10-point read error moves
 the strategy about a quarter (station) to two fifths (nit, maniac) as far as the read itself,
 and rarely flips actions: the direction of the adjustment is robust, its size less so.
+
+## Maniac: where the read range lost, and a limit for very aggressive players (2026-12-15)
+
+### Diagnosis (`scripts/diag_pf_reads.py`, PC `experiments\pf-range\diag-pf-reads*.json`)
+
+Both arms play the same deals, so a hand goes the same way until the agent first acts
+differently. Against the maniac, hands 51–1000, both seeds (1900 hands):
+
+* Preflop play is identical in every hand (as designed). 297 hands diverge postflop; their
+  sum is −2240 bb (= −118 bb/100), spread over every pot type (bot raised −164 bb/100,
+  agent raised −144, limped −28).
+* The loss is not one leak. It is ~100bb pots on the turn and river going wrong **in both
+  directions**: R folds hands that were far ahead (call → fold: turn −253 bb, river −238 bb;
+  e.g. trips and two pair folded to a pot-size river bet, agent equity 1.0), stops raising
+  strong hands (raise → call on the turn −266 bb), but also calls and bluffs worse (fold →
+  call on the turn −380 bb, check → bet on the turn −346 bb with ~0–15% equity, into a
+  player who calls almost everything).
+* Against nit and station R is ahead in the same tables (more value from thin bets and
+  fewer bluff-catches).
+
+Why the maniac: he bets ~80% of his chances when checked to (nit/passive ~28%, station 33%,
+tag 42%, lag 54%; final reads, both runs), about half of it random bluffs. The postflop
+locks put his bet share on his strongest hands; with his range narrowed to the top
+45% preflop, that makes his bets look much stronger than they are, and the solve's whole
+turn/river plan against him shifts. With the wide GTO range the same lock still leaves weak
+hands in his betting range, which happens to match a bluffer better. This explains the
+direction of most of the loss but not every row (the more aggressive mistakes too), so it
+is a likely cause, not a proven one.
+
+### Change
+
+`--pf-reads-aggr LOW,HIGH` (`OffsetGtoAgent(pf_reads_aggr=...)`): the read range is used in
+full while the opponent's unbet postflop aggression (`ReadTracker.unbet_aggression`: bets /
+chances over `no_bet`, `donk`, `probe`, all streets and roles, once there are 20 chances) is
+at most LOW, blended back toward the GTO range above it (each read preflop decision plays
+`w × read + (1 − w) × GTO`), and not used at all from HIGH on. Chosen limits **0.65, 0.75**:
+between lag (0.54) and maniac (0.78–0.80) with room for early-read noise. Default off in
+both scripts until tested. Stats: `pf_read_off`, `pf_read_blended`.
+
+Caveat: the limits are set from the one losing bot, so the test mostly checks that nothing
+else moves. A real hyper-aggressive player gets the old (GTO-range) behaviour, which is what
+the live server did before 12-14.
+
+### Check (decided before running)
+
+* Arm `G` = `R` (live settings + `--pf-reads`) + `--pf-reads-aggr 0.65,0.75`, same deals,
+  500 decks per bot, 6 bots, seeds 0 and 10.
+* Primary: paired G − R (the PF-s0 / PF-s10 runs, current live) over hands 51–1000, pooled
+  over bots and seeds. Also G − T and per bot.
+* Switch live to `G` if G − R pooled mean > 0 and its 95% lower bound ≥ −20 bb/100, with no
+  agent crash. Otherwise keep `R`.

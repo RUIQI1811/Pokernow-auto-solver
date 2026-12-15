@@ -27,6 +27,7 @@ import numpy as np
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.core.types import ActionKind, HandHistory, Observation, Street
+from apai.features.decisions import AGGRESSIVE
 from apai.features.roles import RoleCounts, base_situation, role_table
 from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenClient, GTOpenError
@@ -192,6 +193,17 @@ class ReadTracker:
 
         return targets
 
+    def unbet_aggression(self) -> float | None:
+        """Share of his postflop chances to bet into an unbet pot (``no_bet``, ``donk``,
+        ``probe``, all streets and roles) that he took, from the current read; None until
+        those chances add up to ``min_chances``."""
+        chances = bets = 0
+        for (street, _, sit), c in self._cells.items():
+            if street == "postflop" and sit in UNBET:
+                chances += c.n
+                bets += c.counts[AGGRESSIVE]
+        return bets / chances if chances >= self.min_chances else None
+
     def bounds(self, level: float = 0.95) -> Bounds | None:
         if not self._cells:
             return None
@@ -217,6 +229,38 @@ class ReadTracker:
 
     def summary(self) -> dict[str, list[int]]:
         return {"/".join(k): list(v.counts) for k, v in sorted(self._cells.items())}
+
+
+UNBET = ("no_bet", "donk", "probe")
+
+
+def aggr_limits(spec: str) -> tuple[float, float] | None:
+    """Parse "0.65,0.75" into (0.65, 0.75); "" or "off" into None (no limit)."""
+    if not spec or spec == "off":
+        return None
+    low, high = (float(x) for x in spec.split(","))
+    if not 0 <= low < high <= 1:
+        raise ValueError(f"need 0 <= LOW < HIGH <= 1, got {spec}")
+    return low, high
+
+
+def pf_read_weight(aggression: float | None, limits: tuple[float, float] | None) -> float:
+    """How much of the preflop read range a flop solve uses (1 = all of it, 0 = the GTO range),
+    given the opponent's unbet postflop aggression (:meth:`ReadTracker.unbet_aggression`).
+
+    ``limits`` = (low, high): full read range up to ``low``, the GTO range from ``high`` on,
+    linear in between; None (or no aggression read yet) = always the full read range.
+    Against the maniac bot, who bets ~80% of his chances, the read range lost 118 bb/100
+    (docs/phase6-preflop-range.md, "Maniac"): a strength-ordered range is the wrong shape for a
+    player whose bets are mostly not about strength."""
+    if limits is None or aggression is None:
+        return 1.0
+    low, high = limits
+    if aggression <= low:
+        return 1.0
+    if aggression >= high:
+        return 0.0
+    return (high - aggression) / (high - low)
 
 
 def ramped_trust(
@@ -255,6 +299,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         trust_max: float | None = None,
         trust_max_hands: int | None = None,
         pf_reads: bool = False,
+        pf_reads_aggr: tuple[float, float] | None = None,
         relative_reads: bool = False,
         **kwargs,
     ) -> None:
@@ -277,6 +322,9 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         ``pf_reads``: in a flop solve with a read, give the opponent the preflop range his own
         preflop read implies instead of the GTO one (:mod:`apai.solvers.preflop_read`), so the
         postflop locks are fitted onto the range he really brings to the flop.
+        ``pf_reads_aggr``: (low, high) limits on his unbet postflop aggression: above ``low``
+        the read range is blended back toward the GTO one, from ``high`` on it is not used
+        (see :func:`pf_read_weight`); None: the read range whatever his aggression.
         ``relative_reads``: apply the read as a change from each node's solved shares, so a
         villain who folds less than equilibrium still folds more to big bets than to small
         ones (see :func:`~apai.solvers.locking.relative_targets`)."""
@@ -289,7 +337,9 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         self.ci_level = ci_level
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
         self.pf_reads = pf_reads
+        self.pf_reads_aggr = pf_reads_aggr
         self._pf_targets = None  # preflop read for the flop solve being started
+        self._pf_weight = 1.0  # share of that read in the range (pf_read_weight)
         self.relative_reads = relative_reads
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
@@ -314,7 +364,9 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
     def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
         if self._pf_targets is not None:
             villain = next(p for p in obs.players if p.seat != obs.seat)
-            ranges = read_ranges(self._pf, pf_path, self._pos(obs, villain.seat), self._pf_targets)
+            ranges = read_ranges(
+                self._pf, pf_path, self._pos(obs, villain.seat), self._pf_targets, weight=self._pf_weight
+            )
             if ranges is not None:
                 self.stats["pf_read_ranges"] += 1
                 return ranges
@@ -326,7 +378,13 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         played = self.iterations
         self.iterations = self.base_iterations
         if self.pf_reads and obs.street is Street.FLOP:
-            self._pf_targets = self.tracker.preflop_targets()
+            self._pf_weight = pf_read_weight(self.tracker.unbet_aggression(), self.pf_reads_aggr)
+            if self._pf_weight <= 0:
+                self.stats["pf_read_off"] += 1
+            else:
+                if self._pf_weight < 1:
+                    self.stats["pf_read_blended"] += 1
+                self._pf_targets = self.tracker.preflop_targets()
         try:
             if not super()._start_street(obs):
                 return False
@@ -334,6 +392,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             self.flop_library = self._library
             self.iterations = played
             self._pf_targets = None
+            self._pf_weight = 1.0
         if not isinstance(self._solve, StreetSolve):
             return True
         t = time.monotonic()
