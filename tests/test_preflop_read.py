@@ -97,3 +97,73 @@ def test_tracker_keeps_preflop_cells():
     assert pt("open") is None
     # postflop reads are unchanged by the preflop cells
     assert "postflop/preflop/vs_open" not in s
+
+
+def test_blended_reach_sits_between_read_and_gto():
+    sol = _solution()
+    tight = {"vs_open": np.array([0.8, 0.15, 0.05])}
+    full = villain_reach(sol, (2, 1), "BB", tight.get)
+    half = villain_reach(sol, (2, 1), "BB", tight.get, weight=0.5)
+    gto_call = 0.7  # the BB call share in _solution
+    assert np.allclose(half, 0.5 * full + 0.5 * gto_call)
+    assert villain_reach(sol, (2, 1), "BB", tight.get, weight=0.0) == pytest.approx(np.full(NUM_CLASSES, 0.7))
+
+
+def test_unbet_aggression_and_weight():
+    from apai.agents.offset_gto import aggr_limits, pf_read_weight
+    from apai.features.roles import RoleCounts
+
+    tr = ReadTracker("b", min_chances=20)
+    tr._cells = {
+        ("postflop", "aggressor", "no_bet"): RoleCounts([0, 2, 8]),
+        ("postflop", "caller", "donk"): RoleCounts([0, 3, 7]),
+        ("flop", "aggressor", "no_bet"): RoleCounts([0, 50, 50]),  # per-street cells not counted twice
+        ("postflop", "caller", "facing_bet"): RoleCounts([10, 10, 10]),  # not unbet
+    }
+    assert tr.unbet_aggression() == pytest.approx(15 / 20)
+    tr.min_chances = 21
+    assert tr.unbet_aggression() is None
+    lim = aggr_limits("0.65,0.75")
+    assert lim == (0.65, 0.75) and aggr_limits("off") is None and aggr_limits("") is None
+    with pytest.raises(ValueError):
+        aggr_limits("0.8,0.7")
+    assert pf_read_weight(0.5, lim) == 1 and pf_read_weight(0.8, lim) == 0
+    assert pf_read_weight(0.70, lim) == pytest.approx(0.5)
+    assert pf_read_weight(None, lim) == 1 and pf_read_weight(0.9, None) == 1
+
+
+def test_agent_skips_or_blends_the_read_range_by_aggression(monkeypatch):
+    import apai.agents.offset_gto as og
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.core.types import Street
+    from apai.features.roles import RoleCounts
+    from apai.solvers.gtopen import GTOpenClient
+
+    def run(aggressive_bets):
+        tr = ReadTracker("b", min_chances=20)
+        tr._cells = {
+            ("postflop", "aggressor", "no_bet"): RoleCounts([0, 100 - aggressive_bets, aggressive_bets]),
+            ("preflop", "preflop", "vs_open"): RoleCounts([30, 10, 5]),
+        }
+        agent = og.OffsetGtoAgent(
+            GTOpenClient("http://127.0.0.1:9"), tr, pf_reads=True, pf_reads_aggr=(0.65, 0.75)
+        )
+        seen = {}
+
+        def plain(self, obs):
+            seen["targets"] = self._pf_targets is not None
+            seen["weight"] = self._pf_weight
+            return True
+
+        monkeypatch.setattr(HeadsUpGtoAgent, "_start_street", plain)
+        obs = type("Obs", (), {"street": Street.FLOP, "seat": 0, "actions": []})()
+        assert agent._offset_street(obs, tr.targets())
+        assert agent._pf_targets is None and agent._pf_weight == 1  # reset after the solve
+        return seen, agent.stats
+
+    seen, stats = run(40)  # a tag-like bettor: full read range
+    assert seen == {"targets": True, "weight": 1.0} and "pf_read_off" not in stats
+    seen, stats = run(70)  # in between: blended
+    assert seen["targets"] and seen["weight"] == pytest.approx(0.5) and stats["pf_read_blended"] == 1
+    seen, stats = run(85)  # maniac: GTO range
+    assert not seen["targets"] and stats["pf_read_off"] == 1

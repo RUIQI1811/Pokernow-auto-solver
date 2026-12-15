@@ -109,11 +109,18 @@ def fit_by_strength(
 
 
 def villain_reach(
-    sol: PreflopSolution, path: tuple[int, ...], villain_pos: str, targets: PreflopTargets
+    sol: PreflopSolution,
+    path: tuple[int, ...],
+    villain_pos: str,
+    targets: PreflopTargets,
+    weight: float = 1.0,
 ) -> np.ndarray | None:
     """The villain's per-class reach (0..1, before card removal) at the end of the preflop
     ``path``, with each of his decisions on it moved to his read. None if no decision of his
-    on the path has a read (his range is then the GTO one)."""
+    on the path has a read (his range is then the GTO one).
+
+    ``weight`` < 1: each read decision plays ``weight`` x the read strategy + the rest GTO
+    (a blend back toward the GTO range)."""
     reach = np.ones(NUM_CLASSES)
     used = False
     for k in range(len(path)):
@@ -128,6 +135,8 @@ def villain_reach(
             reach = reach * gto[path[k]]
             continue
         strat = fit_by_strength(gto, [a.kind for a in node.actions], reach * COMBOS, t)
+        if weight < 1:
+            strat = weight * strat + (1 - weight) * gto
         reach = reach * strat[path[k]]
         used = True
     return reach if used else None
@@ -148,14 +157,19 @@ def range_string(reach: np.ndarray, floor: float = 1e-3) -> str:
 
 
 def read_ranges(
-    sol: PreflopSolution, path: tuple[int, ...], villain_pos: str, targets: PreflopTargets
+    sol: PreflopSolution,
+    path: tuple[int, ...],
+    villain_pos: str,
+    targets: PreflopTargets,
+    weight: float = 1.0,
 ) -> tuple[str, str] | None:
     """(range_oop, range_ip) at the flop after ``path``: the GTO export with the villain's
-    side replaced by his read range. None when there is no export or no preflop read."""
+    side replaced by his read range (blended toward GTO by ``weight``, see
+    :func:`villain_reach`). None when there is no export or no preflop read."""
     node = sol.node(path)
     if node is None or node.export is None:
         return None
-    reach = villain_reach(sol, path, villain_pos, targets)
+    reach = villain_reach(sol, path, villain_pos, targets, weight)
     if reach is None or reach.max() <= 0:
         return None
     ex = node.export

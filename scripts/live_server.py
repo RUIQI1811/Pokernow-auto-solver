@@ -15,6 +15,7 @@ import argparse
 import logging
 from pathlib import Path
 
+from apai.agents.offset_gto import aggr_limits
 from apai.live.benchmark_agent import BenchmarkAgent
 from apai.live.server import SuggestService, serve
 from apai.solvers.flop_library import FlopLibrary
@@ -65,6 +66,13 @@ def main() -> None:
         "(docs/phase6-preflop-range.md; --no-pf-reads: the GTO range)",
     )
     ap.add_argument(
+        "--pf-reads-aggr",
+        default="0.65,0.75",
+        help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
+        "above LOW his read range blends back toward GTO, from HIGH on the GTO range "
+        "(docs/phase6-preflop-range.md, Maniac; 'off': no limit)",
+    )
+    ap.add_argument(
         "--pure-above",
         type=float,
         default=0.8,
@@ -97,6 +105,7 @@ def main() -> None:
                 by_size=args.size_buckets,
                 size_prior=args.size_prior,
                 pf_reads=args.pf_reads,
+                pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
             )
         )
         httpd = serve(service, args.port)
