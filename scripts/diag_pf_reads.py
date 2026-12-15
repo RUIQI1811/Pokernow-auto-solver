@@ -146,6 +146,19 @@ def situation(act: dict) -> str:
     return "no_bet"
 
 
+def line(r: list[dict], me: int, bb: float, payoff: float) -> str:
+    """Compact action line in bb: ``F: g b2.0 m r8.0 g c | T: ...  => +12.0``."""
+    parts, cur = [], None
+    for x in r:
+        if x["street"] != cur:
+            cur = x["street"]
+            parts.append(f"| {cur[0].upper()}:")
+        k = x["kind"][0]
+        amt = f"{float(x['to']) / bb:g}" if x["kind"] in ("bet", "raise") and x["to"] else ""
+        parts.append(f"{'g' if x['seat'] == me else 'm'}{k}{amt}")
+    return " ".join(parts)[2:] + f"  => {payoff / bb:+g}"
+
+
 def ci(xs: list[float]) -> float:
     n = len(xs)
     if n < 2:
@@ -162,6 +175,7 @@ def main() -> None:
     ap.add_argument("--from-deck", type=int, default=0)
     ap.add_argument("--big-blind", type=float, default=2.0)
     ap.add_argument("--min-hands", type=int, default=5, help="divergence rows with fewer hands are pooled")
+    ap.add_argument("--top", type=int, default=0, help="also list the N hands with the largest |B − A|")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
     if len(args.a) != len(args.b):
@@ -174,6 +188,8 @@ def main() -> None:
         by_pot: dict[str, list[float]] = defaultdict(list)
         answers = {arm: defaultdict(lambda: defaultdict(int)) for arm in "AB"}
         bets = {arm: defaultdict(lambda: [0, 0]) for arm in "AB"}  # (pot type, street) -> [bet, chances]
+        coarse: dict[str, list] = defaultdict(lambda: [0, 0.0])
+        biggest: list[dict] = []
         preflop_mismatch = 0
         same = 0
         for pa, pb in zip(args.a, args.b, strict=True):
@@ -223,6 +239,33 @@ def main() -> None:
                 row = rows[key]
                 row[0] += 1
                 row[1] += d
+                ck = f"{x['street']} {'facing' if x['facing'] > 0 else 'unbet'} | {who}: {x['kind']} -> {y['kind']}"
+                coarse[ck][0] += 1
+                coarse[ck][1] += d
+                if args.top:
+                    longer = ha if len(ha["board"]) >= len(hb["board"]) else hb
+                    agent_eq = (
+                        equity(
+                            ha["hole_cards"][str(me)],
+                            ha["hole_cards"][str(bot)],
+                            board_at(longer, x["street"]),
+                        )
+                        if x["street"] != "preflop"
+                        else None
+                    )
+                    biggest.append(
+                        {
+                            "bb": round(d, 1),
+                            "hand": f"{pa}#{i}",
+                            "at": key,
+                            "agent": "".join(ha["hole_cards"][str(me)]),
+                            "bot": "".join(ha["hole_cards"][str(bot)]),
+                            "board": "".join(longer["board"]),
+                            "agent_equity_there": None if agent_eq is None else round(agent_eq, 3),
+                            "A": line(ra, me, bb, ha["payoffs"][me]),
+                            "B": line(rb, me, bb, hb["payoffs"][me]),
+                        }
+                    )
                 if who == "agent" and x["facing"] > 0 and x["street"] != "preflop":
                     hand = ha["hole_cards"][str(me)]
                     vill = ha["hole_cards"][str(bot)]
@@ -256,11 +299,16 @@ def main() -> None:
                 }
                 for pt, xs in sorted(by_pot.items())
             },
+            "first_difference_coarse": {
+                k: {"hands": n, "bb": round(v)}
+                for k, (n, v) in sorted(coarse.items(), key=lambda kv: kv[1][1])
+            },
             "first_difference": div,
             "answers_to_bot_bets": {
                 arm: {st: dict(v) for st, v in sorted(t.items(), key=lambda kv: STREETS.index(kv[0]))}
                 for arm, t in answers.items()
             },
+            "biggest": sorted(biggest, key=lambda r: -abs(r["bb"]))[: args.top],
             "agent_bet_share_when_unbet": {
                 arm: {
                     f"{pt} {st}": f"{b_}/{n} = {b_ / max(n, 1):.0%}"
