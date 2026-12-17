@@ -115,6 +115,27 @@ no fallback, no errors.
   −130 there), R6 − TAG6, the same comparison from deck 9 on (about 50 hands, when the
   first reads arrive), fallback share, offset/pf-read counters.
 
+## Step 2 result (2026-12-17, new PC, 78 min): ADOPTED
+
+R6 hero: mixed +138.8 ±87.0, soft +334.6 ±87.6, hard +12.8 ±68.5, pooled +162.1 ±47.5
+bb/100 (9000 hands).
+
+| Lineup | R6 − G6 (all decks) | R6 − G6 (from deck 9) | R6 − TAG6 |
+| --- | --- | --- | --- |
+| mixed | +108.8 ± 48.3 | +110.8 ± 49.2 | −20.9 ± 99.8 |
+| soft | +175.9 ± 58.0 | +179.2 ± 59.0 | +260.2 ± 86.3 |
+| hard | −13.9 ± 51.2 | −14.1 ± 52.2 | −16.1 ± 75.2 |
+| pooled | **+90.3 ± 30.6 [59.6, 120.9]** | +91.9 ± 31.2 | +74.4 ± 51.0 [23.4, 125.4] |
+
+Rule: mean > 0 and lower bound +59.6 ≥ −20: pass. Mean decision 0.24–0.36 s (max 7.0 s):
+pass. No crash; 6 fallbacks in 15,042 decisions. Bootstrap pooled [58.5, 120.5].
+
+Counters (mixed / soft / hard): flop re-solves with locks 369 / 497 / 423, locked nodes
+3378 / 4872 / 3537, read preflop ranges 294 / 502 / 455; maniac-style aggression limit
+switched the read range off 74 times in mixed. With reads the agent now also beats the TAG
+bot in the same seat (pooled +74.4, lower bound +23.4). The hard lineup (TAG×2, LAG×2,
+Nit) stays flat.
+
 ## Later steps
 
 * Live server: use the ring agent when more than two players are dealt in, heads-up agent
