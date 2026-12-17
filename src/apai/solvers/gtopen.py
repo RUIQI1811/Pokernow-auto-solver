@@ -114,6 +114,15 @@ class PreflopGame:
         kw.setdefault("limp", True)
         return PreflopGame(["SB", "BB"], stack_bb, [0.5, 1.0], **kw)
 
+    @staticmethod
+    def ring(n_players: int, stack_bb: float, **kw: Any) -> PreflopGame:
+        """A 3-9 player cash game, positions from ``ring_positions``. Limps are on by
+        default: the rule bots limp (station 40% of hands), and a limp the tree has no
+        action for would send the whole hand to the rule fallback."""
+        kw.setdefault("limp", True)
+        pos = ring_positions(n_players)
+        return PreflopGame(pos, stack_bb, [0.0] * (n_players - 2) + [0.5, 1.0], **kw)
+
     def to_json(self) -> dict[str, Any]:
         d = {
             "positions": self.positions,
@@ -129,6 +138,19 @@ class PreflopGame:
         if self.stacks_bb is not None:
             d["stacks"] = self.stacks_bb
         return d
+
+
+RING_POSITIONS = ["UTG", "UTG1", "UTG2", "LJ", "HJ", "CO", "BTN", "SB", "BB"]
+
+
+def ring_positions(n_players: int) -> list[str]:
+    """Preflop order (first to act first) for 3-9 players: 6 players are
+    UTG, HJ, CO, BTN, SB, BB; 3 players BTN, SB, BB."""
+    if not 3 <= n_players <= 9:
+        raise ValueError("ring games have 3-9 players")
+    if n_players == 6:
+        return ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
+    return RING_POSITIONS[-n_players:]
 
 
 # -------------------------------------------------------------------- client
@@ -225,6 +247,20 @@ class GTOpenClient:
     def preflop_export(self, path: list[int]) -> dict[str, Any]:
         out = self._call("POST", "/api/preflop/export", {"path": path})
         return out.get("result", out)
+
+    def preflop_estimate(self, game: PreflopGame) -> dict[str, Any]:
+        """Tree size before a build: nodes, arena_mb, ok (fits the server's limits)."""
+        return self._call("POST", "/api/preflop/estimate", game.to_json())
+
+    def preflop_save(self, name: str) -> dict[str, Any]:
+        """Save the solved preflop game as saves/preflop/<name>.gtop under the server's folder."""
+        return self._call("POST", "/api/preflop/save", {"name": name})
+
+    def preflop_load(self, name: str) -> dict[str, Any]:
+        return self._call("POST", "/api/preflop/load", {"name": name})
+
+    def preflop_session(self) -> dict[str, Any]:
+        return self._call("GET", "/api/preflop/session")
 
     # ---------------------------------------------------------------- helpers
     def _wait(self, status_path: str, poll: float) -> dict[str, Any]:

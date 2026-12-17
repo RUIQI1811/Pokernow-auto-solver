@@ -1,0 +1,71 @@
+# Phase 7: 6-max tables
+
+Plan doc (Chinese, Ruiqi's copy): https://claude.ai/artifact/7SqY94iNL9isHoRTxxn3DY.
+Ruiqi chose the staged plan on 2026-12-17: plain GTO first, then reads, then the live
+server; 100bb first, 200bb after.
+
+## What already handled more than two players
+
+* Simulator (PokerKit, 2-9 players, duplicate dealing over every seat rotation) and the
+  rule bots (their preflop fractions are 6-max ranges).
+* PokerNow reader and hand tracker (any number of seats).
+* GTOpen 1.7.1 (pinned): 2-9 player preflop; at a pot that two players take to the flop it
+  exports both ranges for the heads-up postflop solver; 3-way postflop exists as a beta
+  (`/api/mw/*`, not used yet).
+
+Only our agents and the live server were heads-up only.
+
+How often a flop is multiway among the bots (bot-vs-bot, 300 decks × 6 seats): of the hands
+that reach the flop, about 75-85% are heads-up, 15-25% 3-way, 1-3% 4-way or more.
+
+## Step 1: plain GTO 6-max (`RingGtoAgent`, `apai.agents.ring_gto`)
+
+* **Preflop**: a 6-max 100bb game (UTG, HJ, CO, BTN, SB, BB; open 2.5bb, re-raise ×3, at
+  most 4 raises, all-in always offered, **limps allowed**) solved once with
+  `scripts/solve_ring_preflop.py` and kept as a GTOpen save (`ring6-100bb`). Runs load the
+  save and read nodes as play reaches them (`LazyPreflop`); the full tree is 622k nodes /
+  0.84 GB, too big to copy out like the heads-up one. Limps are in the tree because the bots
+  limp (station 40% of hands); without them every limped hand would go to the fallback.
+* **Two players see the flop**: the tree's exported ranges feed the same flop / turn / river
+  live solves as heads-up (`HeadsUpGtoAgent` machinery, default tree). No flop library: the
+  existing libraries hold blind-versus-blind ranges only. The in-position player is the one
+  acting last postflop; the export's positions are checked against ours.
+* **Three or more see the flop**: a rule on our share of the pot against each opponent's
+  preflop range from the tree (`multi_range_equity`): bet 2/3 pot at ≥ 50%, raise pot at
+  ≥ 70% facing a bet, call when the share beats the pot odds plus 3 points per extra
+  opponent and 8 points per extra raise, never bluff. Reported separately (`multiway_*`).
+* Off the tree (a size or line GTOpen has no node for, a table size the game was not solved
+  for): the hand is finished by an equity rule and counted as `fallback`, as heads-up.
+* Counters per run: decisions, `decide_seconds` (+ max, `slow_decisions` over 10 s),
+  `flop_2way/3way/4way`, `fallback`, `export_mismatch`, `stack_mismatch`.
+
+Cloud smoke test (2026-12-17, CPU GTOpen, a preflop stopped after 18 iterations, flop 10
+iterations): 3 lineups × 8 decks × 6 seats, 0 fallbacks, preflop always from the tree; flop
+solves 5-30 s on 4 CPU cores (the PC's GPU is the real timing).
+
+## Step 1 check (decided before running)
+
+* `python scripts/ring_vs_bots.py --hero gto --preflop ring6-100bb --decks 500 --seed 0
+  --save-hands --tag G6` (default iterations: flop 60, turn 200, river 300; default tree).
+  Lineups (5 bots each): mixed = TAG, LAG, Nit, Station, Maniac; soft = TAG, Nit, Station,
+  Passive, Passive; hard = TAG, TAG, LAG, LAG, Nit. Every deck dealt 6 times, the hero in
+  each seat; agents reseeded per hand so arms stay in step.
+* Control: same command with `--hero tag --tag TAG6` (a TAG bot in the hero's seat).
+* **Pass** when all of:
+  1. pooled hero bb/100 over the three lineups has a 95% lower bound > 0 (blocks = decks);
+  2. mean decision time ≤ 10 s (`decide_seconds / decisions`, PokerNow's timer);
+  3. no crash.
+* Reported, not part of the rule: `compare_ring.py TAG6.json G6.json` (hero − TAG, paired by
+  deck), per-lineup results, fallback share, multiway share and its chips.
+* If flop solves make decisions slower than 10 s, build flop libraries for the most common
+  position pairs before the match instead of changing the rule.
+
+## Later steps
+
+* Step 2, reads: per-opponent `ReadTracker`, offset GTO in heads-up pots against that
+  opponent, preflop range from his read by position. Paired against step 1 on the same decks;
+  usual rule (paired mean > 0, 95% lower bound ≥ −20 bb/100, no crash).
+* Live server: use `RingGtoAgent` when more than two players are dealt in, heads-up agent
+  otherwise; only after a passing version and Ruiqi's OK.
+* 200bb: solve `ring6-200bb`, rerun the step 1 check.
+* 3-way pots: GTOpen 3-way solve if the multiway results show the rule loses much.
