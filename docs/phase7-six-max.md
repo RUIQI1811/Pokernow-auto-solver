@@ -84,12 +84,40 @@ bot here; it loses clearly in the mixed lineup (station + maniac at the table, w
 bot's simple value play earns more) and wins in the soft one. 3+-way flops (the equity
 rule) made about +31 bb/100 of the pooled result. Not yet broken down hand by hand.
 
+## Step 2: reads (`RingOffsetGtoAgent`)
+
+Ruiqi chose step 2 on 2026-12-16 (after step 1 passed but tied with a TAG bot).
+
+* One `ReadTracker` per opponent name, fed every finished hand at the table (public view);
+  same cells as heads-up (preflop situations; postflop by role and situation). Settings are
+  the live heads-up ones: trust 0.3, refresh 200, first read 50, trust ramp 200, trust max
+  0.6 at 1000 hands, flop base 20 / re-solve 30 iterations, `--pf-reads` with aggression
+  limits 0.65,0.75.
+* Heads-up flops: the other player's read locks his postflop decisions and the trust dial
+  bounds the re-solve, exactly as `OffsetGtoAgent` (same code through inheritance). With
+  pf-reads his flop range comes from his preflop read along the hand's line;
+  `preflop_read.situation` now also names 6-max spots (`vs_limp`, BB `bb_option` after
+  folds or limps), heads-up names unchanged.
+* Our own preflop and 3+-way pots: unchanged from step 1.
+
+Cloud smoke (CPU GTOpen, small reads): flop/turn/river locks applied, read ranges used,
+no fallback, no errors.
+
+### Step 2 check (decided before running)
+
+* Arm R6: `python scripts/ring_vs_bots.py --hero offset --preflop ring6-100bb --decks 500
+  --seed 0 --save-hands --tag R6` (all other flags default: live settings above). Same
+  seed, lineups and per-hand reseeding as G6, so the decks pair up.
+* `python scripts/compare_ring.py G6.json R6.json` (R6 − G6, paired by deck, all decks).
+* **Adopt** when all of: pooled paired mean > 0; its 95% lower bound ≥ −20 bb/100; mean
+  decision ≤ 10 s; no crash.
+* Reported, not part of the rule: per lineup (mixed is the one to watch: G6 − TAG was
+  −130 there), R6 − TAG6, the same comparison from deck 9 on (about 50 hands, when the
+  first reads arrive), fallback share, offset/pf-read counters.
+
 ## Later steps
 
-* Step 2, reads: per-opponent `ReadTracker`, offset GTO in heads-up pots against that
-  opponent, preflop range from his read by position. Paired against step 1 on the same decks;
-  usual rule (paired mean > 0, 95% lower bound ≥ −20 bb/100, no crash).
-* Live server: use `RingGtoAgent` when more than two players are dealt in, heads-up agent
+* Live server: use the ring agent when more than two players are dealt in, heads-up agent
   otherwise; only after a passing version and Ruiqi's OK.
-* 200bb: solve `ring6-200bb`, rerun the step 1 check.
+* 200bb: solve `ring6-200bb`, rerun the checks.
 * 3-way pots: GTOpen 3-way solve if the multiway results show the rule loses much.

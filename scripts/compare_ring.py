@@ -31,6 +31,7 @@ def main() -> None:
     ap.add_argument("a")
     ap.add_argument("b")
     ap.add_argument("--boot", type=int, default=5000)
+    ap.add_argument("--from-deck", type=int, default=0, help="skip the first decks of every lineup")
     args = ap.parse_args()
     ra, rb = json.load(open(args.a)), json.load(open(args.b))
     la = {m["lineup"]: m for m in ra["lineups"]}
@@ -43,9 +44,9 @@ def main() -> None:
         n = 1 + len(m["bots"])
         da, db = deck_sums(other["hero_chips_per_hand"], n), deck_sums(m["hero_chips_per_hand"], n)
         k = min(len(da), len(db))
-        diffs = [db[i] - da[i] for i in range(k)]
+        diffs = [db[i] - da[i] for i in range(args.from_deck, k)]
         mean, ci = stats(diffs, n)
-        print(f"{m['lineup']:6s} B − A {mean:+8.1f} ±{ci:.1f} bb/100  ({k} decks)")
+        print(f"{m['lineup']:6s} B − A {mean:+8.1f} ±{ci:.1f} bb/100  ({len(diffs)} decks)")
         pooled += diffs
     if not pooled or n is None:
         raise SystemExit("no common lineups")

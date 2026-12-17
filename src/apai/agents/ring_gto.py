@@ -22,7 +22,8 @@ import time
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.agents.hand_strength import FULL_DECK, class_combos, equity, multi_range_equity
-from apai.core.types import Action, ActionKind, Observation, Street
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+from apai.core.types import Action, ActionKind, HandHistory, Observation, Street
 from apai.solvers.gtopen import GTOpenClient
 from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, TreeShape
 from apai.solvers.preflop import LazyPreflop
@@ -64,6 +65,9 @@ class RingGtoAgent(HeadsUpGtoAgent):
             beyond_tree=beyond_tree,
             pure_above=pure_above,
         )
+        self._ring_setup(preflop, multiway_samples, slow_seconds)
+
+    def _ring_setup(self, preflop: LazyPreflop, multiway_samples: int, slow_seconds: float) -> None:
         self.preflop = preflop
         self.positions = list(preflop.game.positions)
         self.multiway_samples = multiway_samples
@@ -217,3 +221,73 @@ class RingGtoAgent(HeadsUpGtoAgent):
         if eq > 0.65 and legal.min_raise_to is not None:
             return self._aggressive(obs, max(legal.min_raise_to, obs.pot // 2), all_in=False)
         return Action.check()
+
+
+class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
+    """Step 2 of the 6-max plan: :class:`RingGtoAgent` with a read on every opponent.
+
+    One :class:`~apai.agents.offset_gto.ReadTracker` per opponent name, fed every hand at the
+    table (:meth:`observe`). When two players see the flop, the heads-up offset machinery
+    runs against the other one exactly as at a heads-up table: his read locks his postflop
+    decisions, the trust dial bounds how far we lean on it, and with ``pf_reads`` his flop
+    range comes from his own preflop read along the hand's preflop line. Preflop (our play)
+    and multiway pots are unchanged from step 1.
+    """
+
+    def __init__(
+        self,
+        client: GTOpenClient,
+        preflop: LazyPreflop,
+        refresh: int = 200,
+        first_read: int | None = None,
+        multiway_samples: int = 300,
+        slow_seconds: float = 10.0,
+        **kwargs,
+    ) -> None:
+        kwargs["flop_library"] = None
+        self.refresh, self.first_read = refresh, first_read
+        self.reads: dict[str, ReadTracker] = {}
+        OffsetGtoAgent.__init__(self, client, self._new_tracker(""), **kwargs)
+        self._ring_setup(preflop, multiway_samples, slow_seconds)
+
+    def _new_tracker(self, name: str) -> ReadTracker:
+        return ReadTracker(name, refresh=self.refresh, first_read=self.first_read)
+
+    def read_on(self, name: str) -> ReadTracker:
+        t = self.reads.get(name)
+        if t is None:
+            t = self.reads[name] = self._new_tracker(name)
+        return t
+
+    def observe(self, hist: HandHistory) -> None:
+        """Count a finished hand toward every other player's read (public view only)."""
+        for name in hist.players:
+            if name != self.name:
+                self.read_on(name).observe(hist)
+
+    def _see_flop(self, obs: Observation) -> None:
+        super()._see_flop(obs)
+        assert self._flop_seats is not None
+        if len(self._flop_seats) == 2:
+            villain = next(s for s in self._flop_seats if s != obs.seat)
+            self.tracker = self.read_on(obs.players[villain].name)
+
+    def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
+        if self._pf_targets is not None and self._flop_seats is not None:
+            from apai.solvers.preflop_read import read_ranges
+
+            villain = next(s for s in self._flop_seats if s != obs.seat)
+            ranges = read_ranges(
+                self._pf, pf_path, self._pos(obs, villain), self._pf_targets, weight=self._pf_weight
+            )
+            if ranges is not None:
+                self.stats["pf_read_ranges"] += 1
+                return ranges
+        return HeadsUpGtoAgent._flop_ranges(self, obs, pf_path, node)
+
+    def reads_state(self) -> dict:
+        return {name: t.state() for name, t in self.reads.items()}
+
+    def restore_reads(self, state: dict) -> None:
+        for name, st in state.items():
+            self.read_on(name).restore(st)

@@ -64,7 +64,18 @@ def hand_record(hist, index: int, stats: dict, before: dict) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hero", default="gto", help="gto, or a rule bot name for the control arm")
+    ap.add_argument(
+        "--hero", default="gto", help="gto (step 1), offset (step 2, reads), or a rule bot name for a control"
+    )
+    # step 2 (--hero offset): defaults are the live heads-up settings (scripts/live_server.py)
+    ap.add_argument("--trust", type=float, default=0.3)
+    ap.add_argument("--refresh", type=int, default=200)
+    ap.add_argument("--first-read", type=int, default=50)
+    ap.add_argument("--trust-ramp", type=int, default=200)
+    ap.add_argument("--trust-max", type=float, default=0.6)
+    ap.add_argument("--trust-max-hands", type=int, default=1000)
+    ap.add_argument("--no-pf-reads", action="store_true", help="offset: GTO preflop ranges for the villain")
+    ap.add_argument("--pf-reads-aggr", default="0.65,0.75")
     ap.add_argument("--lineups", default=LINEUPS, help="name=bot,bot,...;name=...")
     ap.add_argument("--decks", type=int, default=500, help="decks per lineup; each is dealt once per seat")
     ap.add_argument("--stack", type=int, default=200, help="starting stack in chips (blinds 1/2)")
@@ -102,7 +113,7 @@ def main() -> None:
         report["lineups"] = json.loads(out.read_text())["lineups"]
     done = {m["lineup"] for m in report["lineups"]}
 
-    use_gto = args.hero == "gto"
+    use_gto = args.hero in ("gto", "offset")
     if use_gto:
         server = (
             nullcontext(GTOpenClient(args.gtopen_url))
@@ -120,11 +131,10 @@ def main() -> None:
                 print(f"{lname:6s} already in {out.name}, skipped", flush=True)
                 continue
             if use_gto:
-                from apai.agents.ring_gto import RingGtoAgent
+                from apai.agents.offset_gto import aggr_limits
+                from apai.agents.ring_gto import RingGtoAgent, RingOffsetGtoAgent
 
-                hero = RingGtoAgent(
-                    client,
-                    preflop,
+                common = dict(
                     name=HERO,
                     seed=args.seed + k,
                     flop_tree=TREES[args.tree][0],
@@ -136,6 +146,25 @@ def main() -> None:
                     },
                     pure_above=args.pure_above,
                 )
+                if args.hero == "offset":
+                    hero = RingOffsetGtoAgent(
+                        client,
+                        preflop,
+                        refresh=args.refresh,
+                        first_read=args.first_read,
+                        trust=args.trust,
+                        later_cards=0,
+                        base_iterations={Street.FLOP: 20},
+                        resolve_iterations={Street.FLOP: 30},
+                        trust_ramp=args.trust_ramp,
+                        trust_max=args.trust_max,
+                        trust_max_hands=args.trust_max_hands,
+                        pf_reads=not args.no_pf_reads,
+                        pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+                        **common,
+                    )
+                else:
+                    hero = RingGtoAgent(client, preflop, **common)
             else:
                 hero = make_agent(args.hero, name=HERO, seed=args.seed + k)
             others = [
@@ -150,6 +179,8 @@ def main() -> None:
                 saved = json.loads(ck.read_text())
                 chips, spent = saved["chips"], saved["seconds"]
                 stats.update(saved["agent_stats"])
+                if saved.get("reads") and hasattr(hero, "restore_reads"):
+                    hero.restore_reads(saved["reads"])
                 print(f"{lname:6s} resuming at deck {len(chips) // n_players}", flush=True)
             start_deck = len(chips) // n_players
             chips = chips[: start_deck * n_players]
@@ -158,9 +189,20 @@ def main() -> None:
             last = dict(stats)
 
             def on_hand(
-                hist, chips=chips, ck=ck, t=t, spent=spent, lname=lname, hf=hands_file, last=last, stats=stats
+                hist,
+                chips=chips,
+                ck=ck,
+                t=t,
+                spent=spent,
+                lname=lname,
+                hf=hands_file,
+                last=last,
+                stats=stats,
+                hero=hero,
             ):
                 chips.append(hist.payoffs[hist.players.index(HERO)])
+                if hasattr(hero, "observe"):
+                    hero.observe(hist)
                 if hf:
                     now = dict(stats)
                     hf.write(json.dumps(hand_record(hist, len(chips) - 1, now, last)) + "\n")
@@ -173,6 +215,7 @@ def main() -> None:
                         "chips": chips,
                         "seconds": spent + time.monotonic() - t,
                         "agent_stats": dict(stats),
+                        "reads": hero.reads_state() if hasattr(hero, "reads_state") else None,
                     }
                     tmp = ck.with_suffix(".tmp")
                     tmp.write_text(json.dumps(state))

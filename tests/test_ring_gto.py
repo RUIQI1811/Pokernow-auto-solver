@@ -109,3 +109,48 @@ def test_ring_agent_against_bots_with_gtopen():
         run_match([agent, *bots], TableConfig(n_players=6), 4, seed=3)
         assert agent.stats["gto_preflop"] > 0
         assert agent.stats["fallback"] <= agent.stats["decisions"] * 0.2
+
+
+def test_preflop_situations_six_max():
+    from types import SimpleNamespace
+
+    from apai.solvers.preflop import PreflopAction, PreflopNode
+    from apai.solvers.preflop_read import situation
+
+    pos = ring_positions(6)
+    acts = [PreflopAction("Fold", "fold", 0), PreflopAction("Limp", "call", 1), PreflopAction("R", "raise", 2.5)]
+
+    class Sol:
+        game = SimpleNamespace(positions=pos)
+
+        def node(self, path):
+            # actor follows preflop order; every node offers fold / limp-call / raise
+            return PreflopNode(path, "action", pos[len(path) % 6], actions=acts)
+
+    sol = Sol()
+    assert situation(sol, ()) == "open"  # UTG first in
+    assert situation(sol, (0, 0)) == "open"  # folds to CO
+    assert situation(sol, (1,)) == "vs_limp"  # HJ after a UTG limp
+    assert situation(sol, (0, 0, 0, 0, 1)) == "bb_option"  # SB completes, BB
+    assert situation(sol, (2,)) == "vs_open" and situation(sol, (2, 2)) == "vs_3bet"
+
+
+def test_ring_offset_keeps_a_read_per_opponent_and_picks_the_flop_villain():
+    from apai.agents.ring_gto import RingOffsetGtoAgent
+
+    agent = RingOffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), _NoTree(), name="hero", seed=5, refresh=4)
+    bots = [make_agent(b, name=f"{b}{i}", seed=i) for i, b in enumerate(["tag", "lag", "nit", "station", "maniac"])]
+    run_match([agent, *bots], TableConfig(n_players=6), 2, seed=1, on_hand=agent.observe)
+    assert set(agent.reads) == {b.name for b in bots}
+    assert all(t.hands == 12 and t.version == 3 for t in agent.reads.values())
+    state = agent.reads_state()
+    fresh = RingOffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), _NoTree(), name="hero")
+    fresh.restore_reads(state)
+    assert fresh.reads["station3"].summary() == agent.reads["station3"].summary()
+
+    players = tuple(PlayerView(s, f"p{s}", 190, 0, s not in (0, 3), False) for s in range(6))
+    pre = tuple(ActionRecord(Street.PREFLOP, s, ActionKind.FOLD, 0, 0, False) for s in (1, 2, 4, 5))
+    agent._hand_id = "h1"
+    agent._pf = None
+    agent._see_flop(_obs(Street.FLOP, ("Ac", "7d", "2h"), pre, players, seat=0, button=5))
+    assert agent.tracker.opponent == "p3" and agent._ip_seat == 3
