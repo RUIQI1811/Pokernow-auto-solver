@@ -60,6 +60,30 @@ solves 5-30 s on 4 CPU cores (the PC's GPU is the real timing).
 * If flop solves make decisions slower than 10 s, build flop libraries for the most common
   position pairs before the match instead of changing the rule.
 
+## Step 1 result (2026-12-16 20:48–21:36 PT, new PC, GPU): PASSED
+
+Preflop `ring6-100bb` solved on the GPU in 306 s (converged: gap 0.0078 bb at 350
+iterations; 622k nodes). Unopened: UTG raises 15.3%, HJ 19.6%, CO 25.9%, BTN 37.6%; SB
+limps 61.9% / raises 16.1%; open-jams 0%.
+
+| Lineup | hero (G6) | TAG in hero seat (TAG6) | G6 − TAG6, paired by deck |
+| --- | --- | --- | --- |
+| mixed | +30.0 | +159.8 | −129.8 ± 98.1 |
+| soft | +158.7 | +74.4 | +84.2 ± 77.0 |
+| hard | +26.7 | +28.8 | −2.2 ± 63.5 |
+| pooled | **+71.8 [+31.5, +112.0]** | +87.7 | −15.9 ± 46.8 |
+
+bb/100, 500 decks × 6 seats per lineup (9000 hands per arm).
+
+1. Pooled 95% lower bound +31.5 > 0: pass.
+2. Mean decision 0.18 s (max 5.8 s): pass.
+3. No crash: pass. 9 of 15,498 decisions went to the fallback (one solve error).
+
+Reported only: hero − TAG is −15.9 ± 46.8 pooled, so plain GTO is not shown to beat a TAG
+bot here; it loses clearly in the mixed lineup (station + maniac at the table, where a TAG
+bot's simple value play earns more) and wins in the soft one. 3+-way flops (the equity
+rule) made about +31 bb/100 of the pooled result. Not yet broken down hand by hand.
+
 ## Later steps
 
 * Step 2, reads: per-opponent `ReadTracker`, offset GTO in heads-up pots against that
