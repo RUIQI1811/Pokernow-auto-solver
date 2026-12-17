@@ -118,7 +118,11 @@ def test_preflop_situations_six_max():
     from apai.solvers.preflop_read import situation
 
     pos = ring_positions(6)
-    acts = [PreflopAction("Fold", "fold", 0), PreflopAction("Limp", "call", 1), PreflopAction("R", "raise", 2.5)]
+    acts = [
+        PreflopAction("Fold", "fold", 0),
+        PreflopAction("Limp", "call", 1),
+        PreflopAction("R", "raise", 2.5),
+    ]
 
     class Sol:
         game = SimpleNamespace(positions=pos)
@@ -139,7 +143,10 @@ def test_ring_offset_keeps_a_read_per_opponent_and_picks_the_flop_villain():
     from apai.agents.ring_gto import RingOffsetGtoAgent
 
     agent = RingOffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), _NoTree(), name="hero", seed=5, refresh=4)
-    bots = [make_agent(b, name=f"{b}{i}", seed=i) for i, b in enumerate(["tag", "lag", "nit", "station", "maniac"])]
+    bots = [
+        make_agent(b, name=f"{b}{i}", seed=i)
+        for i, b in enumerate(["tag", "lag", "nit", "station", "maniac"])
+    ]
     run_match([agent, *bots], TableConfig(n_players=6), 2, seed=1, on_hand=agent.observe)
     assert set(agent.reads) == {b.name for b in bots}
     assert all(t.hands == 12 and t.version == 3 for t in agent.reads.values())
