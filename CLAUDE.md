@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+自适应德州扑克 AI：PokerNow 建议模式（只提示、不点击）+ 对手读牌 + GTOpen 求解。
+详细背景在 `README.md` 和 `docs/phase*.md`，这里只写每个会话都要遵守的规则。
+
+## 分支
+
+- **实盘分支是 `claude/project-thread-98ey6t`**。`main` 停在 PR #7，已经过时。
+  新工作从 98ey6t 拉分支，PR 的 base 也设成 98ey6t。
+- PC 上的建议服务跑在 worktree `apai-work\live-suggest`（检出 98ey6t）。改了代码要
+  pull 并重启服务才生效（双击 `start_live_server.cmd`）。
+
+## 开发命令
+
+```bash
+uv venv && uv pip install -e ".[dev]"
+uv run ruff check src tests scripts && uv run ruff format --check src tests scripts
+uv run pytest            # 需要 GTOpen 的测试在没有 gto-server 时会跳过
+```
+
+CI（`.github/workflows/tests.yml`）在 3.11–3.13 上跑同样的 ruff + pytest。行宽 110。
+
+## Windows / Ruiqi 的电脑
+
+- Windows 默认编码是 GBK：运行 Python 前设 `PYTHONUTF8=1`，读写文本一律
+  `encoding="utf-8"`。
+- 新电脑（DESKTOP-J5FT3MI，RTX 5070 Ti）根目录 `F:\项目\poker\apai-work\`：
+  `live-suggest`（98ey6t worktree，用它的 `.venv`）、`GTOpen\target\release\gto-server.exe`、
+  `flop_library*`、`experiments\`。旧电脑 `D:\自己瞎搞\poker` 已退役，不再跑长任务。
+- GTOpen 在 GPU 上需要 `GTOPEN_BIN` 指向 gto-server.exe，且 PATH 里要有
+  `GTOpen\.cuda-nvrtc\nvidia\cuda_nvrtc\bin`。
+- Ruiqi 默认用 cmd，不是 PowerShell。Git Bash 里 `schtasks` 的开关要写成 `//run`、`//end`
+  （MSYS 会改写 `/run`）。
+
+## 长任务
+
+- **长任务（求解、大样本对战）只在 Ruiqi 的电脑上跑，永远不放 GitHub Actions。**
+- 形式：计划任务 `apai-*` 用 pythonw 跑 `apai-work\run_*.py` 包装脚本（LOW_RAM 看门狗、
+  `--resume`、无窗口），`run.log` 最后一行是 `# ALL_DONE` 才算跑完。
+- 启动：`schtasks /run /tn apai-<名字>`；暂停：`schtasks /end /tn apai-<名字>`
+  （之后 `/run` 会用 `--resume` 从检查点继续）。任务不会在重启后自动恢复。
+- 在电脑上开跑、恢复或停止任务之前，先在线程里问 Ruiqi，除非他已经明确让你这么做。
+- **永远不要按名字杀 gto-server**（`taskkill /im gto-server.exe`、`Stop-Process -Name` 之类）：
+  实盘建议服务也用一个 gto-server。只按 PID 或用 `schtasks /end` 停自己的任务。
+- 不要改 Ruiqi 电脑上的权限设置（`.claude\settings*.json`），需要时把建议文件给他自己放。
+- gto-server 可能悄悄掉回 CPU（`/api/status` 里 `"gpu": false`，常见 `CUDA_ERROR_ALREADY_MAPPED`），
+  而且不会自己恢复。一局变慢约 3 倍时先查这个；修法是 end + run 任务（会续跑）。
+  用 `/check-pc` 一次查完。
+
+## 实验规则
+
+- **采用新方案的统一标准：配对差值 B − A 的合并均值 > 0，且 95% 置信区间下限 ≥ −20 bb/100，
+  没有崩溃。** 否则保留现状，实盘不动。（个别实验会预先写明别的标准，例如 6 人桌第 1 步要求
+  下限 > 0、≤10 s/决策。）
+- 规则和对照组在开跑**之前**写进 `docs/phase*.md`，结果出来后在同一文件补「Result」一节，
+  写清楚数字、按对手拆分、健康情况和决定。
+- 两组用同样的 `--seed`、`--hand-seeds`、`--save-hands`，单挑默认 6 个机器人 × 500 副牌 ×
+  种子 0 和 10，`compare_runs.py --from-deck 25`（读牌从第 50 手开始）。流程见 `/ab-test`。
+- 实盘的默认参数在 `scripts/live_server.py`；新方案通过后才改默认值，并保留关掉它的开关
+  （例如 `--no-pf-reads`）。
+
+## 固定规则（不要绕过）
+
+- 只做建议，不替人点击；只用于自己开的、所有人知情的私人桌。
+- 不破解验证码 / Cloudflare，不做反检测（不注入 Ruiqi 的 Chrome、不用 stealth）。
+- 决策只能用自己的底牌和公开信息；对手建模只能用 `HandHistory.public_view()`。
+- 不给有不知情真人的真钱牌局（GGPoker、真钱 WePoker 等）做实时辅助。
+
+## 沟通
+
+Ruiqi 用中文，回复用中文。
