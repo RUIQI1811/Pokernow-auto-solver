@@ -84,6 +84,12 @@ def main() -> None:
         default="default",
         help="bet sizes (postflop.TREES); each needs a flop library built with the same --tree",
     )
+    ap.add_argument(
+        "--ring-saves",
+        default="ring{n}-100bb",
+        help="GTOpen preflop save per table size for 3+ players (docs/phase7-six-max.md); "
+        "'off': heads-up only",
+    )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()
     logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
@@ -106,6 +112,7 @@ def main() -> None:
                 size_prior=args.size_prior,
                 pf_reads=args.pf_reads,
                 pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+                ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )
         httpd = serve(service, args.port)

@@ -30,6 +30,10 @@ class BenchmarkAgent:
     reads count only from hands observed with the same setting.
     ``pf_reads``: the opponent's preflop range from his preflop read (see
     :class:`OffsetGtoAgent`). ``pf_reads_aggr``: its aggression limits (same place).
+    ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
+    more than two players dealt in, the 6-max agent with reads (docs/phase7-six-max.md,
+    adopted 2026-12-17) plays from the save for that size. A size without a save gets no
+    suggestion. None: heads-up only.
     """
 
     def __init__(
@@ -48,6 +52,7 @@ class BenchmarkAgent:
         size_prior: float = 0.0,
         pf_reads: bool = False,
         pf_reads_aggr: tuple[float, float] | None = None,
+        ring_saves: str | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -67,6 +72,11 @@ class BenchmarkAgent:
                 log.exception("could not read %s; starting without saved reads", self.reads_file)
         self.agent: OffsetGtoAgent | None = None
         self.opponent: str | None = None
+        self.ring_saves = ring_saves
+        self.ring_agents: dict[int, object] = {}  # table size -> RingOffsetGtoAgent
+        self.current = None  # the agent that made the last decision
+        self.me: str | None = None  # our own screen name at the table
+        self.players = 2
 
     def tracker(self, name: str) -> ReadTracker:
         t = self.trackers.get(name)
@@ -84,8 +94,11 @@ class BenchmarkAgent:
         return t
 
     def act(self, obs: Observation):
+        self.me = obs.me.name
+        self.players = len(obs.players)
         if len(obs.players) != 2:
-            raise ValueError("heads-up only for now")
+            self.current = self._ring(len(obs.players))
+            return self.current.act(obs)
         opp = obs.players[1 - obs.seat].name
         if self.agent is None:
             self.agent = OffsetGtoAgent(
@@ -109,17 +122,66 @@ class BenchmarkAgent:
         if opp != self.opponent:
             self.opponent = opp
             self.agent.tracker = self.tracker(opp)
+        self.current = self.agent
         return self.agent.act(obs)
+
+    def _ring(self, n: int):
+        if not self.ring_saves:
+            raise ValueError("heads-up only (no --ring-saves)")
+        if n not in self.ring_agents:
+            from apai.agents.ring_gto import RingOffsetGtoAgent
+            from apai.solvers.preflop import LazyPreflop
+
+            name = self.ring_saves.format(n=n)
+            try:
+                preflop = LazyPreflop.load(self.client, name)
+            except Exception:
+                log.exception("no preflop save %s for a %d-player table", name, n)
+                self.ring_agents[n] = None
+            else:
+                self.ring_agents[n] = RingOffsetGtoAgent(
+                    self.client,
+                    preflop,
+                    refresh=self.refresh,
+                    first_read=self.first_read,
+                    tracker_factory=self.tracker,
+                    trust=TRUST,
+                    later_cards=0,
+                    base_iterations={Street.FLOP: 20},
+                    resolve_iterations={Street.FLOP: 30},
+                    trust_ramp=self.trust_ramp,
+                    trust_max=self.trust_max,
+                    trust_max_hands=self.trust_max_hands,
+                    pf_reads=self.pf_reads,
+                    pf_reads_aggr=self.pf_reads_aggr,
+                    pure_above=self.pure_above,
+                    flop_tree=TREES[self.tree][0],
+                    later_tree=TREES[self.tree][1],
+                    name="apai",
+                )
+        agent = self.ring_agents[n]
+        if agent is None:
+            raise ValueError(f"no preflop solution for {n} players")
+        return agent
 
     @property
     def last_mix(self):
-        return self.agent.last_mix if self.agent else None
+        return self.current.last_mix if self.current else None
 
     @property
     def last_pure(self) -> bool:
-        return bool(self.agent and self.agent.last_pure)
+        return bool(self.current and self.current.last_pure)
 
     def observe(self, hist: HandHistory) -> None:
+        if len(hist.players) > 2:
+            # every opponent at a ring table (we need our own name: learned in act())
+            if self.me is None or self.me not in hist.players:
+                return
+            for name in hist.players:
+                if name != self.me:
+                    self.tracker(name).observe(hist)
+            self._save()
+            return
         if self.opponent is None or self.opponent not in hist.players:
             return
         self.tracker(self.opponent).observe(hist)
@@ -138,6 +200,9 @@ class BenchmarkAgent:
 
     def status(self) -> str:
         """One line on the current opponent's read, for the userscript's idle line."""
+        if self.players > 2:
+            reads = [t for name, t in self.trackers.items() if name != self.me and t.version > 0]
+            return f"{self.players} 人桌：{len(reads)} 位对手已有读数" if self.me else ""
         if self.opponent is None:
             return ""
         t = self.tracker(self.opponent)

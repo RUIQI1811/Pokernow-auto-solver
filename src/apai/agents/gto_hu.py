@@ -203,7 +203,7 @@ class HeadsUpGtoAgent:
     def _start_street(self, obs: Observation) -> bool:
         board = list(obs.board)
         pot = obs.pot - sum(p.street_bet for p in obs.players)
-        stack = min(p.stack + p.street_bet for p in obs.players)
+        stack = self._effective_stack(obs)
         if obs.street is Street.FLOP:
             if self._pf is None:
                 return False
@@ -249,6 +249,10 @@ class HeadsUpGtoAgent:
         self.stats[f"solves_{obs.street.value}"] += 1
         self.stats[f"solve_seconds_{obs.street.value}"] += time.monotonic() - t
         return True
+
+    def _effective_stack(self, obs: Observation) -> int:
+        """Chips each player can still put in from the start of this street."""
+        return min(p.stack + p.street_bet for p in obs.players)
 
     def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
         """(range_oop, range_ip) a live flop solve starts from: the preflop solution's."""

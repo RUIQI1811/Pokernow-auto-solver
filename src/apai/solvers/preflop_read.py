@@ -42,14 +42,23 @@ STRENGTH = np.array([HU_EQUITY[c] for c in _CLASSES])
 
 
 def situation(sol: PreflopSolution, path: tuple[int, ...]) -> str:
-    """Preflop situation of the decision at ``path`` (heads-up)."""
-    raises = 0
+    """Preflop situation of the decision at ``path``, as :func:`apai.features.roles.role_actions`
+    names it: ``open`` (nobody in), ``vs_limp`` (limpers in), ``bb_option`` (big blind with
+    nothing to call), ``vs_open`` (one raise), ``vs_3bet`` (two or more). Heads-up the first
+    decision is the small blind's ``open`` and a decision after a limp the big blind's
+    ``bb_option``."""
+    raises = limps = 0
     for k in range(len(path)):
-        if sol.node(path[:k]).actions[path[k]].kind in ("raise", "jam"):
+        act = sol.node(path[:k]).actions[path[k]]
+        if act.kind in ("raise", "jam"):
             raises += 1
-    if raises == 0:
-        return "open" if sol.node(path).actor_pos == "SB" else "bb_option"
-    return "vs_open" if raises == 1 else "vs_3bet"
+        elif act.kind == "call" and raises == 0:
+            limps += 1
+    if raises:
+        return "vs_open" if raises == 1 else "vs_3bet"
+    if sol.node(path).actor_pos == "BB" and (limps or len(sol.game.positions) > 2):
+        return "bb_option"
+    return "vs_limp" if limps else "open"
 
 
 def gto_strategy(node: PreflopNode) -> np.ndarray:
