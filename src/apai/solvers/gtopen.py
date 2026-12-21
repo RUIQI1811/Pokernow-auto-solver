@@ -169,6 +169,9 @@ class GTOpenClient:
         # solved tree is still read node by node after the solve.
         self.on_gpu_lost = None
         self._gpu_lost = False
+        # name of the preflop save the server holds (None: a game built by preflop_build);
+        # LazyPreflop reloads its save when another game took the server's one preflop slot
+        self.preflop_loaded: str | None = None
 
     def __getstate__(self) -> dict[str, Any]:
         return {**self.__dict__, "_conn": None, "on_gpu_lost": None}
@@ -235,6 +238,7 @@ class GTOpenClient:
 
     # ---------------------------------------------------------------- preflop
     def preflop_build(self, game: PreflopGame) -> dict[str, Any]:
+        self.preflop_loaded = None  # the server's preflop game is no longer a save
         return self._call("POST", "/api/preflop/spot", game.to_json())
 
     def preflop_solve(self, iterations: int = 3000, target_gap: float = 0.01, poll: float = 0.1) -> dict:
@@ -257,7 +261,9 @@ class GTOpenClient:
         return self._call("POST", "/api/preflop/save", {"name": name})
 
     def preflop_load(self, name: str) -> dict[str, Any]:
-        return self._call("POST", "/api/preflop/load", {"name": name})
+        out = self._call("POST", "/api/preflop/load", {"name": name})
+        self.preflop_loaded = name
+        return out
 
     def preflop_session(self) -> dict[str, Any]:
         return self._call("GET", "/api/preflop/session")

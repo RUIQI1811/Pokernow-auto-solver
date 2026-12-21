@@ -153,6 +153,8 @@ class LazyPreflop:
 
     def _fetch(self, path: tuple[int, ...]) -> PreflopNode | None:
         try:
+            if self.name and getattr(self.client, "preflop_loaded", self.name) != self.name:
+                self.client.preflop_load(self.name)  # e.g. a heads-up solve replaced it
             raw = self.client.preflop_node(list(path))
         except Exception:  # noqa: BLE001 - a path the tree does not have
             return None

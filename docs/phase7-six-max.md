@@ -138,7 +138,13 @@ Nit) stays flat.
 
 ## Later steps
 
-* Live server: use the ring agent when more than two players are dealt in, heads-up agent
-  otherwise; only after a passing version and Ruiqi's OK.
+* Live server (Ruiqi chose 2026-12-17; code done): `BenchmarkAgent(ring_saves=...)` /
+  `live_server.py --ring-saves ring{n}-100bb` (default; `off` = heads-up only). With more
+  than two players dealt in it plays `RingOffsetGtoAgent` from the save for that table
+  size, with the same live settings and the same per-name reads file as heads-up; a table
+  size without a save gets no suggestion. Reads at a ring table count every other player.
+  The preflop save is reloaded automatically when a heads-up preflop solve took the
+  server's preflop slot. Stacks: the preflop table is 100bb whatever the real stacks
+  (postflop solves use the real ones).
 * 200bb: solve `ring6-200bb`, rerun the checks.
 * 3-way pots: GTOpen 3-way solve if the multiway results show the rule loses much.

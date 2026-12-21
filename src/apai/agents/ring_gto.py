@@ -242,10 +242,14 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
         first_read: int | None = None,
         multiway_samples: int = 300,
         slow_seconds: float = 10.0,
+        tracker_factory=None,
         **kwargs,
     ) -> None:
+        """``tracker_factory``: name -> ReadTracker, to share reads kept elsewhere (the live
+        server keeps one per opponent name across tables); default: own trackers."""
         kwargs["flop_library"] = None
         self.refresh, self.first_read = refresh, first_read
+        self.tracker_factory = tracker_factory
         self.reads: dict[str, ReadTracker] = {}
         OffsetGtoAgent.__init__(self, client, self._new_tracker(""), **kwargs)
         self._ring_setup(preflop, multiway_samples, slow_seconds)
@@ -254,6 +258,8 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
         return ReadTracker(name, refresh=self.refresh, first_read=self.first_read)
 
     def read_on(self, name: str) -> ReadTracker:
+        if self.tracker_factory is not None and name:
+            return self.tracker_factory(name)
         t = self.reads.get(name)
         if t is None:
             t = self.reads[name] = self._new_tracker(name)

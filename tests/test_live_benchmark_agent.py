@@ -85,3 +85,60 @@ def test_status_line(tmp_path):
     for i in range(2):
         ramped.observe(_hand(i))
     assert "力度 15%" in ramped.status()
+
+
+def _ring_hand(i):
+    # 3-handed: me (button) folds, c raises from the SB, b calls in the BB; b folds to a flop bet
+    acts = [
+        (P, 1, K.POST_SB, 1),
+        (P, 2, K.POST_BB, 2),
+        (P, 0, K.FOLD, 0),
+        (P, 1, K.RAISE, 6),
+        (P, 2, K.CALL, 6),
+        (F, 1, K.BET, 6),
+        (F, 2, K.FOLD, 0),
+    ]
+    return HandHistory(
+        hand_id=f"r{i}",
+        table_id="t",
+        deck_seed=None,
+        players=["me", "c", "b"],
+        button=0,
+        small_blind=1,
+        big_blind=2,
+        starting_stacks=[200, 200, 200],
+        hole_cards={},
+        board=[],
+        actions=[ActionRecord(st, seat, kind, amt, 0) for st, seat, kind, amt in acts],
+        shown={},
+    )
+
+
+def test_ring_table_reads_every_opponent_but_not_ourselves(tmp_path):
+    path = tmp_path / "reads.json"
+    a = BenchmarkAgent(client=None, refresh=4, reads_file=path)
+    a.observe(_ring_hand(0))  # our name not known yet: nothing counted
+    assert a.trackers == {}
+    a.me, a.players = "me", 3
+    for i in range(4):
+        a.observe(_ring_hand(i))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert set(saved) == {"b", "c"} and saved["b"]["hands"] == 4 and saved["c"]["version"] == 1
+    assert a.status() == "3 人桌：2 位对手已有读数"
+
+
+def test_ring_table_without_saves_gives_no_suggestion(tmp_path):
+    import pytest
+
+    a = BenchmarkAgent(client=None, refresh=4)
+    with pytest.raises(ValueError):
+        a._ring(6)
+
+    class Broken:
+        def preflop_load(self, name):
+            raise RuntimeError("no such save")
+
+    b = BenchmarkAgent(client=Broken(), refresh=4, ring_saves="ring{n}-100bb")
+    with pytest.raises(ValueError):
+        b._ring(4)
+    assert b.ring_agents == {4: None}
