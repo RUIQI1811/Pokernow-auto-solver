@@ -268,11 +268,40 @@ class GTOpenClient:
     def preflop_session(self) -> dict[str, Any]:
         return self._call("GET", "/api/preflop/session")
 
+    # ------------------------------------------------- three-player postflop (beta)
+    def mw_build(
+        self,
+        board: str,
+        ranges: list[str],
+        pot: float,
+        stacks: list[float],
+        sizes: list[StreetSizes],
+        max_raises: int = 1,
+        add_allin: bool = False,
+    ) -> dict[str, Any]:
+        """A 3-way spot, ranges in postflop order. ``max_raises``: raises after the first bet."""
+        rows = [{k: v for k, v in s.to_json().items() if k != "donk"} for s in sizes]
+        body = {"board": board, "ranges": ranges, "starting_pot": pot, "stacks": stacks, "sizes": rows}
+        return self._call("POST", "/api/mw/spot", {**body, "max_raises": max_raises, "add_allin": add_allin})
+
+    def mw_solve(
+        self, max_iterations: int = 100, target_exploit_pct: float = 0.5, poll: float = 0.05
+    ) -> dict:
+        body = {"max_iterations": max_iterations, "target_exploit_pct": target_exploit_pct}
+        self._call("POST", "/api/mw/solve", body)
+        return self._wait("/api/mw/status", poll)
+
+    def mw_node(self, path: list[int | str], ev: bool = False) -> dict[str, Any]:
+        """``path``: action indices and dealt cards from the root."""
+        return self._call("POST", "/api/mw/node", {"path": path, "ev": ev})
+
     # ---------------------------------------------------------------- helpers
     def _wait(self, status_path: str, poll: float) -> dict[str, Any]:
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
             st = self._call("GET", status_path)
+            if st.get("state") == "error":  # three-player solves report failures this way
+                raise GTOpenError(st.get("error") or "solve failed")
             if st.get("state") in ("done", "stopped"):
                 if st.get("error"):
                     raise GTOpenError(st["error"])

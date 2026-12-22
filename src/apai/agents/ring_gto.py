@@ -38,8 +38,11 @@ from apai.solvers.preflop import LazyPreflop
 ALL_COMBOS = [(a + b, 1.0) for i, a in enumerate(FULL_DECK) for b in FULL_DECK[i + 1 :]]
 
 
-# at most this many players are searched; a bigger pot keeps the rule
-MAX_SEARCH = 4
+# at most this many players are searched; a bigger pot (1-3% of flops) keeps the rule: a
+# 4-way street takes about four times as long as a 3-way one
+MAX_SEARCH = 3
+# the search plays no action below this share of the solved mix
+MIN_SHARE = 0.15
 # an observed bet further than this ratio from every tree size gets its own size in the tree
 OFF_SIZE = 1.25
 
@@ -303,6 +306,8 @@ class RingGtoAgent(HeadsUpGtoAgent):
             self.stats["mw_search_off_range"] += 1
             return None
         labels = [(k, None if k in ("fold", "check", "call") else round(to)) for k, to in node.actions]
+        # a few hundred iterations leave noise: a set folding 8% of the time. Drop rare actions
+        probs = [p if p >= MIN_SHARE else 0.0 for p in probs]
         i = self._choose(probs, labels)
         kind, to = node.actions[i]
         self.stats["mw_search_decisions"] += 1

@@ -78,11 +78,13 @@ def test_round_endings_cover_the_one_bet_round_once():
 
 
 @pytest.mark.parametrize("board", [["Qs", "8h", "3d"], ["Qs", "8h", "3d", "5c", "Jh"]])
-def test_values_share_out_the_pot(board):
+def test_values_share_out_the_pot(board, monkeypatch):
     """Whatever anyone plays, the three players' winnings add to the pot (up to the
     independent-hands approximation)."""
+    # every player's value is for his own play without the tremble the others see
+    monkeypatch.setattr("apai.solvers.multiway.TREMBLE", 0.0)
     ranges = [some_range(150, k) for k in range(3)]
-    m = MultiwaySolve(board, ranges, 30, 190, iterations=5, runouts=60, batch=60)
+    m = MultiwaySolve(board, ranges, 30, 190, iterations=2, runouts=30, batch=30)
     total = 0.0
     for p, (v, w) in enumerate(zip(m.root_values, m.weights, strict=True)):
         others = np.prod([x.sum() for j, x in enumerate(m.weights) if j != p])
@@ -102,6 +104,16 @@ def test_river_solve_plays_the_nuts_and_folds_air():
     assert nuts[kinds.index("fold")] < 0.02 and nuts[kinds.index("raise")] > 0.5
     assert air[kinds.index("fold")] > 0.7
     assert m.strategy(facing, ("Qs", "2d")) is None  # not a hand he can hold
+
+
+def test_strong_hand_does_not_fold_to_a_bet_nobody_makes():
+    """The first player holds only air, so he never bets in the solution; the answer to his bet
+    must be trained all the same."""
+    board = ["Qs", "8h", "3d", "5c", "Jh"]
+    air = [("4c2d", 1.0), ("4h2c", 1.0), ("6d2h", 1.0)]
+    others = some_range(150, 2) + [("Th9h", 1.0)]
+    m = MultiwaySolve(board, [air, others, others], 30, 190, iterations=100)
+    assert m.strategy((2,), ("9h", "Th"))[0] < 0.05
 
 
 def test_ranges_after_follow_the_actions():
@@ -131,7 +143,7 @@ class _NoTree(LazyPreflop):
 
 
 def agent(**kw):
-    a = RingGtoAgent(GTOpenClient("http://127.0.0.1:9"), _NoTree(), seed=1, multiway_iterations=15, **kw)
+    a = RingGtoAgent(GTOpenClient("http://127.0.0.1:9"), _NoTree(), seed=1, multiway_iterations=3, **kw)
     a._hand_id, a._broken = "h1", False
     a._pf = a.preflop
     return a

@@ -1,4 +1,4 @@
-"""Depth-limited solve of one betting street with two to four players (Pluribus' idea).
+"""Depth-limited solve of one betting street with three (or a few more) players (Pluribus' idea).
 
 Pluribus (Brown & Sandholm 2019) does not solve a multiway flop to the river. It stops at the
 end of the street (or after the second raise) and lets every player still in the hand choose,
@@ -37,6 +37,9 @@ from apai.agents.hand_strength import FULL_DECK, evaluate_cards
 
 STYLES = ("normal", "fold", "call", "raise")
 BIAS = 5.0
+# Every player is taken to act at random this often. Without it, the answer to a bet nobody
+# makes in the solution is never trained, and real players make such bets all the time.
+TREMBLE = 0.05
 Range = list[tuple[str, float]]
 
 
@@ -165,6 +168,10 @@ def _round_endings(n: int) -> list[tuple[int, ...]]:
     return out
 
 
+def _tremble(sigma: np.ndarray) -> np.ndarray:
+    return (1 - TREMBLE) * sigma + TREMBLE / len(sigma)
+
+
 class _LeafGroup:
     """Leaves with the same players in, evaluated together."""
 
@@ -202,7 +209,7 @@ class MultiwaySolve:
         styles: tuple[str, ...] = STYLES,
         cont_bet: float = 0.75,
         runouts: int = 200,
-        batch: int = 6,
+        batch: int = 4,
         bins: int = 64,
         seed: int = 0,
     ) -> None:
@@ -237,22 +244,33 @@ class MultiwaySolve:
         self.avg = {i: np.zeros_like(r) for i, r in self.regret.items()}
         self.batch = min(batch, self.n_runouts)
         self.iterations = 0
+        self._skip = iterations // 4
         self.run(iterations)
 
     # ------------------------------------------------------------------ setup
     def _setup_cards(self) -> None:
         cards = {c: i for i, c in enumerate(FULL_DECK)}
         self._has = []  # [hand, 52]
+        self._cards = []  # [hand, 2]
         for cs in self.combos:
             m = np.zeros((len(cs), 52), np.float32)
             for i, c in enumerate(cs):
                 m[i, cards[c[:2]]] = m[i, cards[c[2:]]] = 1
             self._has.append(m)
-        # compat[i][j][hi, hj] = 1 when the two hands share no card
-        self._compat = [
-            [((hi @ hj.T) == 0).astype(np.float32) if i != j else None for j, hj in enumerate(self._has)]
-            for i, hi in enumerate(self._has)
+            self._cards.append(np.array([[cards[c[:2]], cards[c[2:]]] for c in cs]))
+        # same[i][j]: where player i's hands sit in player j's list (-1: not there)
+        self._same = [
+            [np.array([ij.get(frozenset((c[:2], c[2:])), -1) for c in ci]) for ij in self._index]
+            for ci in self.combos
         ]
+
+    def _next_to(self, i: int, j: int, reach: np.ndarray, total: np.ndarray) -> np.ndarray:
+        """Player j's reach ([end, hand]) that shares no card with each hand of player i."""
+        by_card = reach @ self._has[j]
+        c = self._cards[i]
+        # the identical hand was subtracted once for each of its two cards
+        same = np.where(self._same[i][j] >= 0, reach[:, self._same[i][j]], 0)
+        return np.maximum(total - by_card[:, c[:, 0]] - by_card[:, c[:, 1]] + same, 0)
 
     def _setup_runouts(self, limit: int, bins: int) -> None:
         stub = [c for c in FULL_DECK if c not in self.board]
@@ -338,7 +356,7 @@ class MultiwaySolve:
         for i, nd in enumerate(self.nodes):
             if nd.kind != "action":
                 continue
-            sigma = strategy[i]
+            sigma = _tremble(strategy[i])
             for a, ch in enumerate(nd.children):
                 r = list(reach[i])
                 r[nd.player] = r[nd.player] * sigma[a]
@@ -365,7 +383,8 @@ class MultiwaySolve:
             # linear CFR: older regrets fade by t / (t + 1)
             reg *= t / (t + 1)
             np.maximum(reg + mine - ev, 0, out=reg)
-            self.avg[i] += t * reach[i][nd.player] * strategy[i]
+            if t > self._skip:  # the first iterations are close to random play
+                self.avg[i] += t * reach[i][nd.player] * strategy[i]
         self.root_values = node_values[0]
 
     def _end_values(self, reach, t: int) -> list[np.ndarray]:
@@ -378,7 +397,7 @@ class MultiwaySolve:
         for i in range(n):
             for j in range(n):
                 if j != i:
-                    opp[i] = opp[i] * (at_end[j] @ self._compat[i][j].T)
+                    opp[i] = opp[i] * self._next_to(i, j, at_end[j], total[j])
         out = [np.zeros_like(a) for a in at_end]
         for r, i in enumerate(self._ends):
             nd = self.nodes[i]
@@ -388,13 +407,14 @@ class MultiwaySolve:
                 elif nd.kind == "fold":
                     out[p][r] = self.pot + sum(nd.put) - nd.put[p]
         sample = self.rng.choice(self.n_runouts, self.batch, replace=False)
-        onehot, seen = [], []
+        onehot, seen, column = [], [], []
         for p in range(n):
             b = self._bin[p][sample]  # [runout, hand]
             m = np.zeros((b.shape[1], self.batch, self.n_bins), np.float32)
             rr, hh = np.nonzero(b >= 0)
             m[hh, rr, b[rr, hh]] = 1
             onehot.append(m.reshape(b.shape[1], -1))
+            column.append(b)
             seen.append(np.maximum((b >= 0).sum(axis=0), 1).astype(np.float32))
         for g, policy, regrets in zip(self._groups, self._policies, self._leaf_regret, strict=True):
             rows = [self._end_row[i] for i in g.idx]
@@ -408,8 +428,11 @@ class MultiwaySolve:
             for p in g.players:
                 v = self._leaf_values(g, hist, p)  # [leaf, part, runout, bin]
                 by_style = np.einsum("lskb,lsrb->lkrb", policy, v, optimize=True)
-                flat = by_style.reshape(len(rows), len(self.styles), -1)
-                val = (flat @ onehot[p].T) / seen[p]  # [leaf, style, hand]
+                # back from bins to hands; a hand the runout blocks gets nothing from it
+                val = np.zeros((len(rows), len(self.styles), len(self.weights[p])), np.float32)
+                for r, col in enumerate(column[p]):
+                    val += by_style[:, :, r, :][:, :, col] * (col >= 0)
+                val /= seen[p]  # [leaf, style, hand]
                 ev = (style[p] * val).sum(axis=1)
                 out[p][rows] = ev
                 reg = regrets[p]
@@ -477,7 +500,7 @@ class MultiwaySolve:
         reach = list(self.weights)
         for k, a in enumerate(path):
             p = self.node(path[:k]).player
-            reach[p] = reach[p] * self.node_strategy(path[:k])[a]
+            reach[p] = reach[p] * _tremble(self.node_strategy(path[:k]))[a]
         return [
             [(c, float(w)) for c, w in zip(cs, r, strict=True)]
             for cs, r in zip(self.combos, reach, strict=True)
