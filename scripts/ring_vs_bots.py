@@ -86,6 +86,12 @@ def main() -> None:
     ap.add_argument("--river-iters", type=int, default=300)
     ap.add_argument("--tree", choices=sorted(TREES), default="default")
     ap.add_argument("--pure-above", type=float, default=None)
+    ap.add_argument(
+        "--multiway-search",
+        action="store_true",
+        help="depth-limited solve instead of the rule when 3+ see the flop (docs/phase9-multiway-search.md)",
+    )
+    ap.add_argument("--multiway-iters", type=int, default=200)
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--gtopen-url", default=None)
     ap.add_argument("--no-hand-seeds", action="store_true", help="do not reseed agents before each hand")
@@ -145,6 +151,8 @@ def main() -> None:
                         Street.RIVER: args.river_iters,
                     },
                     pure_above=args.pure_above,
+                    multiway_search=args.multiway_search,
+                    multiway_iterations=args.multiway_iters,
                 )
                 if args.hero == "offset":
                     hero = RingOffsetGtoAgent(
