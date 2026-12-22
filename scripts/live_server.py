@@ -72,6 +72,12 @@ def main() -> None:
         "again with his real size (docs/phase8-dynamic-size.md; not match-tested yet)",
     )
     ap.add_argument(
+        "--fold-curve",
+        action="store_true",
+        help="the read's fold share grows with the bet size, along one curve per opponent "
+        "(docs/phase8-dynamic-size.md; not match-tested yet)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -119,6 +125,7 @@ def main() -> None:
                 pf_reads=args.pf_reads,
                 pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
                 exact_size=args.exact_size,
+                fold_curve=args.fold_curve,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

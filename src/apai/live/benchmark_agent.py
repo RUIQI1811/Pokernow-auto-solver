@@ -32,6 +32,7 @@ class BenchmarkAgent:
     :class:`OffsetGtoAgent`). ``pf_reads_aggr``: its aggression limits (same place).
     ``exact_size``: heads-up, answer the opponent's real bet size on the turn and river (see
     :class:`~apai.agents.gto_hu.HeadsUpGtoAgent`); not used with more players.
+    ``fold_curve``: his fold share follows the bet size (see :class:`ReadTracker`).
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
     more than two players dealt in, the 6-max agent with reads (docs/phase7-six-max.md,
     adopted 2026-12-17) plays from the save for that size. A size without a save gets no
@@ -56,6 +57,7 @@ class BenchmarkAgent:
         pf_reads_aggr: tuple[float, float] | None = None,
         ring_saves: str | None = None,
         exact_size: bool = False,
+        fold_curve: bool = False,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -65,6 +67,7 @@ class BenchmarkAgent:
         self.by_size, self.size_prior = by_size, size_prior
         self.pf_reads = pf_reads
         self.exact_size = exact_size
+        self.fold_curve = fold_curve
         self.pf_reads_aggr = pf_reads_aggr
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
@@ -91,6 +94,7 @@ class BenchmarkAgent:
                 first_read=self.first_read,
                 by_size=self.by_size,
                 size_prior=self.size_prior,
+                fold_curve=self.fold_curve,
             )
             if name in self._saved:
                 t.restore(self._saved[name])

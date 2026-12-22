@@ -128,6 +128,12 @@ def main() -> None:
         "read, weighing as this many chances (0: no read until the size has its own)",
     )
     ap.add_argument(
+        "--fold-curve",
+        action="store_true",
+        help="offset: the read's fold share facing a bet follows the bet size, along one curve "
+        "per opponent (apai.modeling.fold_curve)",
+    )
+    ap.add_argument(
         "--relative-reads",
         action="store_true",
         help="offset: apply the read as a change from each node's solved play, so the bot "
@@ -243,6 +249,7 @@ def main() -> None:
                     first_read=args.first_read,
                     by_size=args.size_buckets,
                     size_prior=args.size_prior,
+                    fold_curve=args.fold_curve,
                 )
                 gto = OffsetGtoAgent(
                     client,

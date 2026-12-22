@@ -37,26 +37,26 @@ GTOpen at our pinned commit, CPU. River only: nothing here measures the flop or 
 30 rivers). Best single size over the live 75% + all-in menu: +0.05% of the pot out of
 position, +0.19% in position. A 7-size menu: +0.01% and +0.30%.
 
-**2. With today's flat reads: it runs to tiny bets** (same script, 16 rivers, trust 0.6).
-A read says "folds X% to a bet" with no size, so the solver believes an 8% bet folds out as
-many hands as a 75% one. It picked 8% (the smallest offered) in 59 of 64 cases.
-"Really" scores the same strategy against a villain who folds in proportion to pot odds,
-s / (1 + s). Gains over live, % of pot:
+**2. With flat reads it runs to tiny bets** (same script, 12 rivers, trust 0.6). A read says
+"folds X% to a bet" with no size, so the solver believes an 8% bet folds out as many hands as
+a 75% one: it picked 8% (the smallest offered) in 44 of 48 cases. The first version of this
+probe scored that against a villain folding in proportion to pot odds. It now uses a villain
+who folds the way the rule bots do (slope 1.3, step 2 below). Gains over live, % of the pot:
 
-| hero, villain's fold to 75% | flat read believes | flat read, really | sized read, really | sized read, live menu |
+| hero, villain's fold to 75% | flat read believes | flat, really | curve read, really | curve read, live menu |
 |---|---|---|---|---|
-| OOP, 25% | +5.3 | +7.2 | +11.1 | +2.3 |
-| OOP, 50% | +14.8 | +8.5 | +14.4 | +5.7 |
-| IP, 25% | +6.2 | +0.9 | +3.4 | +0.3 |
-| IP, 50% | +18.1 | -1.0 | +12.8 | +12.3 |
+| OOP, 25% | +4.9 | +6.5 | +22.4 | +14.3 |
+| OOP, 50% | +12.8 | +8.2 | +14.8 | +5.5 |
+| IP, 25% | +6.7 | +1.6 | +9.1 | +6.7 |
+| IP, 50% | +17.9 | -0.8 | +14.4 | +14.2 |
 
-* In position against the 50% folder nearly all of the gain (+12.3 of +12.8) comes from knowing
-  how folds change with size, not from a free size. Against the 25% folder both are small.
-* Out of position small leads do gain, but the villain here raises 5% at every size. If he
-  raises small bets more often, as the solver does, that gain shrinks. Treat it as a
-  hypothesis about passive opponents.
-* The pot-odds curve is an assumption. Our rule bots fold less to big bets than that, which is
-  why `--relative-reads` lost (docs/phase6-relative-reads.md). The curve has to be measured.
+* Last column: same bet sizes as live, only the read changes. That alone is worth 5.5% to 14.3%
+  of the pot on these rivers, so fixing the read comes before adding sizes.
+* The curve read here has the prior's slope (1.0), not the villain's true 1.3.
+* Out of position the curve read still picks 8% most of the time. The villain raises 5% at every
+  size here, so small bets are rarely punished. The rule bots raise that way; real players may
+  not. Raise shares by size are not modelled.
+* This villain is made up to match the curve's shape. It shows the mechanism, not a win rate.
 
 **3. Opponents' odd sizes cost us now** (`scripts/probe_offsize_reply.py`, 20 rivers). Live
 answers an opponent's bet as if it were the nearest tree size (75% or all-in on the river).
@@ -77,10 +77,9 @@ Rivers where the solver never leads for that size are left out, so the last rows
 ## Plan
 
 1. **Opponent's real size in the tree** (`--exact-size`, coded, default off). See below.
-2. **Measure folds by size** from real hands and fit one curve per opponent (fold share as a
-   function of bet size, pulled to a common curve when data is thin).
+2. **Folds that grow with the bet size** (`--fold-curve`, coded, default off). See below.
 3. **Free sizes for our own bets**, river first: a few sizes, keep the best EV under the
-   measured curve, never below a size we have data near. Only after step 2.
+   fitted curve, never far below a size we have data near. Only after step 2 has passed its match.
 4. **When Brown's bot is released:** check license, hardware and stack depth, then use it as a
    strong heads-up sparring partner and as a check on our GTO baseline.
 
@@ -113,6 +112,70 @@ Cloud CPU check of the agent's own solve, 4 boards per row, no read, hero in pos
 A short run against maniac with odd bet sizes (offset agent, reads on, stopped by a time limit
 at 21 hands) solved again 7 times with no solver error and no rule fallback. That is too few
 hands to say anything about winnings.
+
+## Step 2: `--fold-curve`
+
+Ruiqi (2026-12-23, NZ time): why does it still think the opponent folds the same to every size;
+change that.
+
+**What the bots really do** (`scripts/measure_fold_curve.py`, 30,000 hands per bot, random bet
+sizes; share of first bets folded to, all streets):
+
+| bot | 8% | 33% | 75% | 150% | 400% |
+|---|---|---|---|---|---|
+| station | 0% | 0% | 2% | 5% | 8% |
+| nit | 0% | 2% | 2% | 16% | 27% |
+| maniac | 0% | 2% | 11% | 16% | 33% |
+| station_v2 | 0% | 4% | 20% | 41% | 62% |
+| nit_v2 | 0% | 17% | 61% | 68% | 85% |
+| passive_v2 | 0% | 14% | 47% | 66% | 81% |
+
+The six bots of the usual match (no suffix) hardly fold to anything, so a flat read is nearly
+right for them. The `_v2` bots fold to bets at rates tuned to common tracker values. On both
+sets the logistic slope in pot odds is close to the same, 1.1 to 1.5.
+
+**The model** (`apai.modeling.fold_curve`): logit of the fold share = level + slope × pot odds
+of the bet. One slope per opponent, fitted to every bet he faced at any size; one level per
+street / role / situation, pulled toward his average. With little data the slope stays near 1.0
+(between the solver's 0.7 on rivers and the bots' 1.3) and it is never negative. The raise share
+stays the all-sizes one. Each node of the solve is locked at the size it really faces, jams
+included.
+
+Why this should not fail like the earlier tries:
+
+* size buckets (-204 bb/100, then -1.9 with a prior): each bucket needed its own data. Here a
+  1/3 bet also informs the read against a jam;
+* relative reads (-87.7): took the shape from the solver, which is not this opponent's. Here the
+  slope is fitted to him.
+
+**Does it predict better?** Same script with `--check`: reads built against tree-like sizes,
+scored on random sizes. Mean error of the predicted fold share, averaged over nine sizes:
+
+| hands seen | flat (live) | buckets + prior | curve |
+|---|---|---|---|
+| six usual bots, 100 / 300 / 1000 | 4.2 / 6.6 / 7.8% | 2.5 / 4.6 / 5.2% | 3.2 / 2.5 / 3.6% |
+| six `_v2` bots, 100 / 300 / 1000 | 22.7 / 22.8 / 22.7% | 16.9 / 16.6 / 14.3% | 4.3 / 7.3 / 5.3% |
+
+At 100 hands the buckets are a little better on the usual bots: the prior's slope expects some
+folds to big bets that these bots do not make.
+
+Reads saved before this change have no sizes. They load as if every bet had been the tree's size
+on its street, and real sizes are added from then on.
+
+## Check for step 2 (decided before running)
+
+* `L` = live settings; `F` = `L` + `--fold-curve`. Same deals, 500 decks per bot, seeds 0 and 10,
+  `--from-deck 25`.
+* Usual six bots: `F` against the finished PFA-s0 / PFA-s10 runs (= `L`). Safety check, since
+  these bots hardly fold.
+* Six `_v2` bots (`--opponents nit_v2,tag_v2,lag_v2,station_v2,maniac_v2,passive_v2`): both arms
+  are new. This is where folds depend on size.
+* Adopt if on the `_v2` bots the pooled paired F - L is > 0 with a 95% lower bound ≥ -20 bb/100,
+  on the usual bots the lower bound is ≥ -20 bb/100, and nothing crashes.
+* Also report bets of 50 bb or more per arm, the number both earlier tries fell on.
+* Bias to keep in mind: the bots' folds follow pot odds by construction, which suits this curve.
+  Real players may not, so a pass here is not proof against people.
+* Runs before step 1's match, so each change is judged alone.
 
 ## Check for step 1 (decided before running)
 

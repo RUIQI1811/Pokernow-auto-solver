@@ -34,6 +34,8 @@ _LABEL = {"fold": FOLD, "check": PASSIVE, "call": PASSIVE, "bet": AGGRESSIVE, "r
 
 # (street, role, situation) -> [fold, passive, aggressive] target shares, or None for no read
 Targets = Callable[[str, str, str], "np.ndarray | None"]
+# (street, role, situation, size of the bet faced in pots) -> target shares, or None
+SizedTargets = Callable[[str, str, str, float], "np.ndarray | None"]
 # (street, role, situation) -> (low, high) bounds on those shares (e.g. a confidence box)
 Bounds = Callable[[str, str, str], "tuple[np.ndarray, np.ndarray] | None"]
 
@@ -112,6 +114,7 @@ class VillainNode:
     current: np.ndarray  # solved reach-weighted action frequencies when walked
     cell: tuple[str, str, str]  # (street, role, situation)
     mass: float = 1.0  # how likely the node is reached (both players' reach), when walked
+    facing: float | None = None  # size of the bet or raise faced, in pots (needs the pot)
 
 
 def node_mass(raw: dict) -> float:
@@ -177,6 +180,7 @@ def villain_nodes(
     max_cards: int | None = None,
     streets: set[str] | None = None,
     pot: float | None = None,
+    tag_sizes: bool = True,
 ) -> list[VillainNode]:
     """Every decision of ``villain`` (0 OOP, 1 IP) in the solved spot, with its cell.
 
@@ -189,7 +193,8 @@ def villain_nodes(
     chance node when no later street is wanted).
     ``pot``: the spot's starting pot. When given, a node facing a bet gets the size of that
     bet in its situation (``facing_bet@75``, see :func:`apai.features.roles.sized`), to
-    match a read kept per size.
+    match a read kept per size. ``tag_sizes=False``: the cell stays unsized and the exact size
+    is only kept in ``VillainNode.facing``, for :func:`apply_locks`' ``sized_targets``.
     """
     role = (
         "limped" if preflop_aggressor is None else "aggressor" if villain == preflop_aggressor else "caller"
@@ -229,11 +234,12 @@ def villain_nodes(
                 situation = "probe" if aggr_acted else "donk"
             else:
                 situation = "no_bet"
-            if raises:
-                situation = sized(situation, faced(raw))
+            facing = faced(raw) if raises else None
+            if tag_sizes:
+                situation = sized(situation, facing)
             cell = (STREETS[st], role, situation)
             if streets is None or cell[0] in streets:
-                out.append(VillainNode(path, kinds, node_freqs(raw, player), cell, node_mass(raw)))
+                out.append(VillainNode(path, kinds, node_freqs(raw, player), cell, node_mass(raw), facing))
         for i, k in enumerate(kinds):
             r = raises + (1 if _LABEL[k] == AGGRESSIVE else 0)
             acted = aggr_acted or (preflop_aggressor is not None and player == preflop_aggressor)
@@ -252,6 +258,7 @@ def apply_locks(
     check: int = 10,
     bounds: Bounds | None = None,
     relative: bool = False,
+    sized_targets: SizedTargets | None = None,
 ) -> LockReport:
     """Lock each node of ``nodes`` (from :func:`villain_nodes`) to its cell's read.
 
@@ -273,6 +280,8 @@ def apply_locks(
     ``relative``: apply the read as a change from each node's solved shares (see
     :func:`relative_targets`), so the villain still answers big bets differently from small
     ones; ``bounds`` are not used then.
+    ``sized_targets``: the read at nodes that face a bet of known size (``VillainNode.facing``),
+    used there instead of ``targets``.
     """
     rep = LockReport()
     achieved: dict[tuple, list] = {}
@@ -280,7 +289,10 @@ def apply_locks(
     if rel is not None:
         bounds = None
     for nd in nodes:
-        target = rel.get(id(nd)) if rel is not None else targets(*nd.cell)
+        if sized_targets is not None and nd.facing is not None:
+            target = sized_targets(*nd.cell, nd.facing)
+        else:
+            target = rel.get(id(nd)) if rel is not None else targets(*nd.cell)
         solved = np.zeros(3)
         for k, f in zip(nd.kinds, nd.current, strict=True):
             solved[_LABEL[k]] += f

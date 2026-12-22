@@ -6,11 +6,12 @@ sizes. All EVs are the hero's at the river root, in % of the river pot.
 
 * gto: the villain is free (equilibrium). Live menu (75% + all-in) against the best single
   size + all-in and a dense menu.
-* read: the villain folds a known share to a 75% bet. The hero solves against a flat read
-  (same fold share at every size, what live locks today) or a sized one (folds grow with the
-  bet as s / (1 + s), like pot odds), at live's top trust, and takes the size with the best EV
-  under that belief. The strategy is then scored against the sized villain, the "truth" here:
-  he folds his weakest hands. Scoring is done in this script, not by the solver.
+* read: the villain folds a known share to a 75% bet and folds more to bigger bets, along a
+  curve like the rule bots' (``TRUE_SLOPE``). The hero solves against a flat read (same fold
+  share at every size, what live locks today) or a curve read whose slope is only the prior's
+  (``--fold-curve`` before it has learned this villain's slope), at live's top trust, and takes
+  the size with the best EV under that belief. The strategy is then scored against the true
+  villain, who folds his weakest hands. Scoring is done in this script, not by the solver.
 
   GTOPEN_BIN=... python scripts/probe_dynamic_size.py --boards 12 --out probe.json
 """
@@ -19,12 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from phevaluator import evaluate_cards
 
+from apai.modeling.fold_curve import SLOPE, FoldCurve
 from apai.solvers.gtopen import GTOpenServer, PostflopSpot, StreetSizes
 from apai.solvers.locking import apply_locks, villain_nodes
 from apai.solvers.postflop import TURN_RIVER_TREE, StreetSolve
@@ -37,14 +40,17 @@ OOP = "22-99,A2s-A9s,K2s-KTs,Q4s-QJs,J6s+,T6s+,96s+,85s+,74s+,64s+,53s+,A2o-ATo,
 RAISE = 0.05  # villain's raise share facing a bet, every read
 FOLDS = (0.25, 0.5)  # villain's fold share facing a 75% bet
 TRUST = 0.6  # live's top trust (restricted Nash response)
+TRUE_SLOPE = 1.3  # rule bots: 1.1 to 1.5 (scripts/measure_fold_curve.py)
+BELIEFS = {"flat": None, "curve": SLOPE}
 DECK = [r + s for r in "23456789TJQKA" for s in "cdhs"]
 
 
-def fold_share(f75: float, size: float, sized: bool) -> float:
-    """Fold share facing a bet of ``size`` (share of the pot)."""
-    if not sized:
+def fold_share(f75: float, size: float, slope: float | None) -> float:
+    """Fold share facing a bet of ``size`` pots; ``slope`` None: the same at every size."""
+    if slope is None:
         return f75
-    return min(f75 * (size / (1 + size)) / (0.75 / 1.75), 0.95 - RAISE)
+    level = math.log(f75 / (1 - f75))
+    return min(FoldCurve({}, level, slope).fold((), size), 1 - RAISE)
 
 
 def hero_ev(client, hero: int, pot: float) -> float:
@@ -73,12 +79,12 @@ class River:
         self.solve(sizes)
         return hero_ev(self.c, self.hero, self.pot)
 
-    def lock(self, nodes, f75: float, sized: bool) -> None:
+    def lock(self, nodes, f75: float, slope: float | None) -> None:
         for nd in nodes:  # one call per node: the target depends on the size faced
             situation, _, pct = nd.cell[2].partition("@")
             target = None
             if situation == "facing_bet":
-                f = fold_share(f75, self.faced(nd.path), sized)
+                f = fold_share(f75, self.faced(nd.path), slope)
                 target = np.array([f, 1 - RAISE - f, RAISE])
             apply_locks(self.c, [nd], lambda *_, t=target: t, check=0)
 
@@ -128,17 +134,17 @@ class River:
         return ev((), w[me], w[he], 0) / float(w[me] @ ok @ w[he]) / self.pot * 100
 
     def read(self, sizes, f75: float) -> dict[str, tuple[float, float]]:
-        """belief -> (EV under that belief, EV against the sized villain)."""
+        """belief -> (EV under that belief, EV against the true villain)."""
         out = {}
-        for belief in ("flat", "sized"):
+        for belief, slope in BELIEFS.items():
             self.solve(sizes)
             villain = villain_nodes(self.c, 1 - self.hero, preflop_aggressor=1)
-            self.lock(villain, f75, belief == "sized")
+            self.lock(villain, f75, slope)
             self.c._call("POST", "/api/trust", {"trust": TRUST})
             self.c.solve(2000, 0.05)
-            truth = self.score(lambda s: fold_share(f75, s, True))
-            flat = self.score(lambda s: f75) if belief == "flat" else truth
-            out[belief] = (flat, truth)
+            truth = self.score(lambda s: fold_share(f75, s, TRUE_SLOPE))
+            believed = self.score(lambda s, k=slope: fold_share(f75, s, k))
+            out[belief] = (believed, truth)
         return out
 
 
@@ -177,7 +183,7 @@ def report(rows: list[dict]) -> None:
         )
         for f in rs[0]["read"]:
             print(f"  villain folds {f:.0%} to a 75% bet:")
-            for belief in ("flat", "sized"):
+            for belief in BELIEFS:
                 pick = [max(GRID, key=lambda s, r=r: r["read"][f][s][belief][0]) for r in rs]
                 ref = [r["read"][f][live]["flat"][1] for r in rs]  # live today: 75% + all-in, flat read
                 won = [r["read"][f][s][belief] for r, s in zip(rs, pick, strict=True)]
@@ -186,8 +192,8 @@ def report(rows: list[dict]) -> None:
                     f"really {mean(w[1] for w in won) - mean(ref):+.1f}   sizes {sorted(pick)}"
                 )
             print(
-                f"    sized read, live menu: really "
-                f"{mean(r['read'][f][live]['sized'][1] for r in rs) - mean(r['read'][f][live]['flat'][1] for r in rs):+.1f}"
+                f"    curve read, live menu: really "
+                f"{mean(r['read'][f][live]['curve'][1] for r in rs) - mean(r['read'][f][live]['flat'][1] for r in rs):+.1f}"
             )
 
 
