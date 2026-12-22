@@ -11,7 +11,7 @@ Player 0 is out of position (acts first postflop), player 1 in position.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from apai.solvers.gtopen import GTOpenClient, PostflopSpot, StreetSizes
@@ -105,15 +105,22 @@ class StreetSolve:
         shape: TreeShape,
         iterations: int,
         target_exploit_pct: float = 0.5,
+        bets: dict[int, list[float]] | None = None,
     ) -> StreetSolve:
+        """``bets``: player -> bet sizes (pot percent) that replace ``shape``'s for that player
+        on this street only (raises and later streets keep ``shape``)."""
+        street = len(board) - 3
+        sizes = [list(shape.sizes), list(shape.sizes)]
+        for player, bet in (bets or {}).items():
+            sizes[player][street] = replace(shape.sizes[street], bet=list(bet))
         spot = PostflopSpot(
             board="".join(board),
             range_oop=range_oop,
             range_ip=range_ip,
             starting_pot=pot,
             effective_stack=stack,
-            oop=shape.sizes,
-            ip=shape.sizes,
+            oop=sizes[0],
+            ip=sizes[1],
             allin_threshold_pct=shape.allin_threshold_pct,
             add_allin=shape.add_allin,
             max_raises=shape.max_raises,

@@ -66,6 +66,12 @@ def main() -> None:
         "(docs/phase6-preflop-range.md; --no-pf-reads: the GTO range)",
     )
     ap.add_argument(
+        "--exact-size",
+        action="store_true",
+        help="heads-up turn and river: when the opponent bets a size far from the tree's, solve "
+        "again with his real size (docs/phase8-dynamic-size.md; not match-tested yet)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -112,6 +118,7 @@ def main() -> None:
                 size_prior=args.size_prior,
                 pf_reads=args.pf_reads,
                 pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+                exact_size=args.exact_size,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

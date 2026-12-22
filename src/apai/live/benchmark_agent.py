@@ -30,6 +30,8 @@ class BenchmarkAgent:
     reads count only from hands observed with the same setting.
     ``pf_reads``: the opponent's preflop range from his preflop read (see
     :class:`OffsetGtoAgent`). ``pf_reads_aggr``: its aggression limits (same place).
+    ``exact_size``: heads-up, answer the opponent's real bet size on the turn and river (see
+    :class:`~apai.agents.gto_hu.HeadsUpGtoAgent`); not used with more players.
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
     more than two players dealt in, the 6-max agent with reads (docs/phase7-six-max.md,
     adopted 2026-12-17) plays from the save for that size. A size without a save gets no
@@ -53,6 +55,7 @@ class BenchmarkAgent:
         pf_reads: bool = False,
         pf_reads_aggr: tuple[float, float] | None = None,
         ring_saves: str | None = None,
+        exact_size: bool = False,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -61,6 +64,7 @@ class BenchmarkAgent:
         self.trust_max, self.trust_max_hands = trust_max, trust_max_hands
         self.by_size, self.size_prior = by_size, size_prior
         self.pf_reads = pf_reads
+        self.exact_size = exact_size
         self.pf_reads_aggr = pf_reads_aggr
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
@@ -117,6 +121,7 @@ class BenchmarkAgent:
                 flop_tree=TREES[self.tree][0],
                 later_tree=TREES[self.tree][1],
                 flop_library=self.flop_library,
+                exact_size=self.exact_size,
                 name="apai",
             )
         if opp != self.opponent:

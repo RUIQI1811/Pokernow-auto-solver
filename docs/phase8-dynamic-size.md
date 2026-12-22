@@ -76,9 +76,7 @@ Rivers where the solver never leads for that size are left out, so the last rows
 
 ## Plan
 
-1. **Opponent's real size in the tree** (`--exact-size`, default off). On the turn and river,
-   when the opponent's bet is far from every tree size, solve the street again with his real
-   size added and answer from that. Flop: later, since the stored flop library has one size.
+1. **Opponent's real size in the tree** (`--exact-size`, coded, default off). See below.
 2. **Measure folds by size** from real hands and fit one curve per opponent (fold share as a
    function of bet size, pulled to a common curve when data is thin).
 3. **Free sizes for our own bets**, river first: a few sizes, keep the best EV under the
@@ -90,13 +88,40 @@ Not planned: training our own value network. The three-size tree tests already l
 (docs/phase6-multi-size-tree.md), and the published edge (1 to 2 bb/100) is far below what our
 matches resolve (about ±15 to ±50 bb/100).
 
+## Step 1: `--exact-size`
+
+Turn and river, heads-up. When the opponent opens the street's betting with a size more than a
+factor 1.25 from every size the tree gives him (and it is not close to all-in), the street is
+solved again from the same ranges with his real size in place of his tree size (all-in stays).
+With a read, the lock is applied to the new solve as usual. The next street starts from the
+ranges of that solve. If the new solve fails, the plain tree is solved again.
+
+Not covered: the flop (the stored library has one size), odd raise sizes, and tables with more
+than two players.
+
+Cloud CPU check of the agent's own solve, 4 boards per row, no read, hero in position:
+
+| street, bet | we fold, off | we fold, on | seconds off | seconds on |
+|---|---|---|---|---|
+| turn 8% | 32% | 0% | 1.6 | 3.6 |
+| turn 25% | 32% | 13% | 1.7 | 3.5 |
+| turn 150% | 32% | 59% | 1.9 | 3.2 |
+| river 8% | 46% | 7% | 0.06 | 0.13 |
+| river 25% | 46% | 23% | 0.07 | 0.13 |
+| river 150% | 46% | 62% | 0.06 | 0.13 |
+
+A short run against maniac with odd bet sizes (offset agent, reads on, stopped by a time limit
+at 21 hands) solved again 7 times with no solver error and no rule fallback. That is too few
+hands to say anything about winnings.
+
 ## Check for step 1 (decided before running)
 
-* The six bots each bet one fixed fraction of the pot (0.5 to 1.0), so the usual match cannot show the gain. It is
-  run only as a safety check: live settings + `--exact-size` against live settings, same deals,
-  500 decks per bot, seeds 0 and 10, all hands.
-* The gain is tested against the same six bots with their bet size changed to a random 8%, 15%,
-  25%, 150% or 200% of the pot, both arms on the same deals.
+* The six bots each bet one fixed fraction of the pot (0.5 to 1.0), so the usual match says
+  little about odd sizes. Some of these are still past the 1.25 factor (station,
+  passive and maniac). It is run as a safety check: live settings + `--exact-size` against
+  live settings, same deals, 500 decks per bot, seeds 0 and 10, all hands.
+* The gain is tested against the same six bots with `--bot-bet-sizes 0.08,0.15,0.25,1.5,2`
+  (a random one of these for every postflop bet), both arms on the same deals.
 * Adopt if, on the odd-size bots, the pooled paired mean is > 0 with a 95% lower bound
   ≥ -20 bb/100, the safety check's lower bound is ≥ -20 bb/100, and nothing crashes. Report
   seconds per decision.

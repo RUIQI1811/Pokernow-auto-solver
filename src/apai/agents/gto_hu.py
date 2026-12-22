@@ -19,6 +19,7 @@ share of GTO decisions is always visible in experiment logs.
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from collections import Counter
@@ -31,6 +32,9 @@ from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, Path, StreetSolve,
 from apai.solvers.preflop import PreflopSolution
 from apai.solvers.preflop import translate as pf_translate
 from apai.solvers.ranges import class_index
+
+# an opponent bet further than this ratio from every tree size is solved with its real size
+EXACT_SIZE_RATIO = 1.25
 
 _PREV = {Street.TURN: Street.FLOP, Street.RIVER: Street.TURN}
 
@@ -50,9 +54,14 @@ class HeadsUpGtoAgent:
         target_exploit_pct: float = 0.5,
         beyond_tree: bool = True,
         pure_above: float | None = None,
+        exact_size: bool = False,
     ) -> None:
         """``pure_above``: when the solved strategy gives one action at least this share,
-        play it for sure instead of drawing from the mix (None: always draw)."""
+        play it for sure instead of drawing from the mix (None: always draw).
+        ``exact_size``: on the turn and river, when the opponent opens the betting with a size
+        far from the tree's, solve the street again with his real size as his bet size and
+        answer from that, instead of reading it as the nearest tree size. Raises still map to
+        the nearest size (docs/phase8-dynamic-size.md)."""
         self.client = client
         self.pure_above = pure_above
         # the last solved choice: [(kind, chips to or None, share)], and whether it was drawn
@@ -67,6 +76,7 @@ class HeadsUpGtoAgent:
         self.later_tree = later_tree
         self.iterations = {Street.FLOP: 60, Street.TURN: 200, Street.RIVER: 300, **(iterations or {})}
         self.target_exploit_pct = target_exploit_pct
+        self.exact_size = exact_size
         self.beyond_tree = beyond_tree  # False: the old behaviour (rule fallback), for controls
         self.stats: Counter[str] = Counter()
         self._preflop: dict[float, PreflopSolution] = {}
@@ -74,6 +84,10 @@ class HeadsUpGtoAgent:
         self._pf: PreflopSolution | None = None
         self._solve: StreetSolve | LibraryStreet | None = None
         self._solve_street: Street | None = None
+        # (range_oop, range_ip) the current turn or river solve started from, and the
+        # opponent's real bet size in it: (player, pot percent)
+        self._later_ranges: tuple[str, str] | None = None
+        self._real_bet: tuple[int, float] | None = None
         self._broken = False
 
     # ------------------------------------------------------------------ api
@@ -156,6 +170,7 @@ class HeadsUpGtoAgent:
     # ------------------------------------------------------------- postflop
     def _postflop_action(self, obs: Observation) -> Action | None:
         if self._solve_street is not obs.street:
+            self._later_ranges = self._real_bet = None
             try:
                 started = self._start_street(obs)
             except GTOpenError:
@@ -164,6 +179,8 @@ class HeadsUpGtoAgent:
                 started = False
             if not started:
                 return None
+        if self.exact_size and not self._solve_real_bet(obs):
+            return None
         assert self._solve is not None
         path = self._replay(obs, obs.street, self._solve)
         if path is None:
@@ -223,15 +240,10 @@ class HeadsUpGtoAgent:
             ranges = self._flop_ranges(obs, pf_path, node)
             shape = self.flop_tree
         else:
-            prev = self._solve
-            if prev is None or self._solve_street is not _PREV[obs.street]:
-                return False
-            path = self._replay(obs, _PREV[obs.street], prev)
-            if path is None:
-                return False
-            ranges = prev.ranges_after(path + (("card", board[-1]),), board)
+            ranges = self._later_ranges or self._ranges_from_previous_street(obs, board)
             if ranges is None:
                 return False
+            self._later_ranges = ranges
             shape = self.later_tree
         t = time.monotonic()
         self._solve = StreetSolve.solve(
@@ -244,11 +256,70 @@ class HeadsUpGtoAgent:
             shape,
             self.iterations[obs.street],
             self.target_exploit_pct,
+            bets=None if self._real_bet is None else {self._real_bet[0]: [self._real_bet[1]]},
         )
         self._solve_street = obs.street
         self.stats[f"solves_{obs.street.value}"] += 1
         self.stats[f"solve_seconds_{obs.street.value}"] += time.monotonic() - t
         return True
+
+    def _ranges_from_previous_street(self, obs: Observation, board: list[str]) -> tuple[str, str] | None:
+        prev = self._solve
+        if prev is None or self._solve_street is not _PREV[obs.street]:
+            return None
+        path = self._replay(obs, _PREV[obs.street], prev)
+        if path is None:
+            return None
+        return prev.ranges_after(path + (("card", board[-1]),), board)
+
+    def _off_tree_bet(self, obs: Observation) -> tuple[int, float] | None:
+        """(player, pot percent) of the opponent's bet when he opened this street's betting
+        with a size far from every size the solved tree gives him; None otherwise."""
+        path: Path = ()
+        for rec in obs.actions:
+            if rec.street is not obs.street:
+                continue
+            node = self._solve.node(path)
+            if node["node_type"] != "action":
+                return None
+            player = self._player(obs, rec.seat)
+            if rec.kind is ActionKind.CHECK and node["player"] == player:
+                path += (("action", self._solve.translate(path, "check", 0, False)),)
+                continue
+            if rec.kind is not ActionKind.BET or rec.all_in or rec.seat == obs.seat:
+                return None
+            if rec.to_amount >= self.later_tree.allin_threshold_pct / 100 * self._effective_stack(obs):
+                return None  # the tree makes this an all-in
+            sizes = [
+                self._solve.street_commit(path + (("action", i),), player)
+                for i, a in enumerate(node["actions"])
+                if a["kind"] not in ("fold", "check", "call")
+            ]
+            if any(abs(math.log(s / rec.to_amount)) <= math.log(EXACT_SIZE_RATIO) + 1e-9 for s in sizes):
+                return None
+            pot = obs.pot - sum(p.street_bet for p in obs.players)
+            return player, round(100 * rec.to_amount / pot, 2)
+        return None
+
+    def _solve_real_bet(self, obs: Observation) -> bool:
+        """Solve the street again with the opponent's real bet size when the tree lacks it.
+        False: no usable solve is left (the hand goes to the fallback)."""
+        if self._real_bet is not None or obs.street not in _PREV:
+            return True
+        bet = self._off_tree_bet(obs)
+        if bet is None:
+            return True
+        for real_bet in (bet, None):  # None: back to the plain tree when the new one fails
+            self._real_bet = real_bet
+            try:
+                if self._start_street(obs):
+                    if real_bet is not None:
+                        self.stats["exact_size"] += 1
+                        self.stats[f"exact_size_{obs.street.value}"] += 1
+                    return True
+            except GTOpenError:
+                self.stats["exact_size_errors"] += 1
+        return False
 
     def _effective_stack(self, obs: Observation) -> int:
         """Chips each player can still put in from the start of this street."""
