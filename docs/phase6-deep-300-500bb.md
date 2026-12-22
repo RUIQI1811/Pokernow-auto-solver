@@ -82,4 +82,28 @@ Postflop bets ≥50bb: live 1323 hands winning 110.7k chips vs GTO 242 hands win
 Raw absolute bb/100 (mean of the two seeds): live nit +38, tag +355, lag +456, station +2822,
 maniac +1059, passive +406; GTO nit −49, tag +102, lag +171, station +91, maniac +509.
 
-500bb follows (D500-L/G running since 19:06 PT).
+
+## Result: 500bb (2026-12-22)
+
+Ran 2026-12-21 18:52/19:06 → 12-22 03:39 PT, no crash, no retries. D500-L took ~4.7–5.2 h per
+seed, D500-G ~3.4–3.8 h. Fallbacks: D500-L 9 in 12,000 hands, D500-G 9; no solve errors.
+
+**Q2 (rule): `D500-L − D500-G` = +1199.6 ±187.0 bb/100 (bootstrap 1019..1391), s0 +1286,
+s10 +1113 → RULE MET, live config kept at 500bb.** Per bot: nit +168 ±283, tag +369 ±297,
+lag +382 ±320, station +4426 ±706, maniac +1360 ±551, passive +493 ±369 (all positive; nit,
+tag and lag not significant on their own).
+
+In stacks per 100 hands the edge is 2.4 (100bb 2.0, 200bb 2.2, 300bb 2.3).
+
+Postflop bets ≥50bb: live 1302 hands winning 182.3k chips vs GTO 239 hands winning 29.2k.
+
+Raw absolute bb/100 (mean of the two seeds): live nit +115, tag +488, lag +685, station
++4680, maniac +2025, passive +683; GTO nit −53, tag +119, lag +303, station +255, maniac +665,
+passive +190.
+
+## Decision
+
+Both depths pass the rule; the live server needs no change for 300–500bb stacks. Same caveat
+as 200bb: the bots don't adapt to depth, so the deep edge (mostly from the station and maniac)
+overstates what real players would give up. Nit is the one bot where the live config is not
+clearly ahead at any depth. Files: PC `experiments\deep-more`.
