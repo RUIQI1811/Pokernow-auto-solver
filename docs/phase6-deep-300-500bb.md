@@ -62,3 +62,24 @@ judged. If a run crashes repeatedly at 500bb (e.g. VRAM), 300bb is still judged 
 
 Known bias: the bots' rules don't change with depth (a station calls whatever the stack),
 so deep stacks favour exploiting them more than real players would allow.
+
+## Result: 300bb (2026-12-21)
+
+Ran 2026-12-21 11:29 → 19:06 PT on the new PC (live-suggest 754aeb3), both seeds in parallel,
+no crash, no retries. D300-L took ~4.3–4.5 h per seed, D300-G ~3.1 h (no library: every flop
+is a live solve). Fallbacks in D300-L: 6 in 12,000 hands.
+
+**Q2 (rule): `D300-L − D300-G` = +694.8 ±114.8 bb/100 (bootstrap 582..813), s0 +762, s10 +627
+→ RULE MET, live config kept at 300bb.** Per bot: nit +86 ±187, tag +254 ±190, lag +285 ±217,
+station +2731 ±423, maniac +551 ±328, passive +262 ±226 (all positive; nit not significant,
+nit s0 −78).
+
+In stacks per 100 hands the edge is 2.3 (100bb 2.0, 200bb 2.2).
+
+Postflop bets ≥50bb: live 1323 hands winning 110.7k chips vs GTO 242 hands winning 17.4k chips
+(station alone 57.0k for live).
+
+Raw absolute bb/100 (mean of the two seeds): live nit +38, tag +355, lag +456, station +2822,
+maniac +1059, passive +406; GTO nit −49, tag +102, lag +171, station +91, maniac +509.
+
+500bb follows (D500-L/G running since 19:06 PT).
