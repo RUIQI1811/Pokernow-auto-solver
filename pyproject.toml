@@ -16,6 +16,8 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.6"]
 # OpenSpiel: algorithms (CFR family, best response) and the rules cross-check in tests
 research = ["open_spiel>=1.5"]
+# the turn value network (docs/phase10-value-net.md); nothing in the live server needs it
+valuenet = ["torch>=2.4"]
 
 [project.scripts]
 apai = "apai.cli:main"

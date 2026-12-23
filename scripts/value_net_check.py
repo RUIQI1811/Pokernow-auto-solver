@@ -1,0 +1,166 @@
+"""Flop solves with the turn value network against GTOpen's full solves (docs/phase10-value-net.md).
+
+For each test flop (none of them in the training data), 100bb heads-up, FLOP_TREE:
+
+1. GTOpen solves flop, turn and river: the reference;
+2. each candidate gives a flop strategy: the network, the hand checked down after the flop
+   (what is left without a network), and GTOpen itself with few iterations;
+3. a candidate's flop strategy is locked for one player at a time and GTOpen re-solves the
+   rest. What that player then loses against the reference, in percent of the pot, is what his
+   flop strategy costs against a perfect opponent (his own turn and river play stay perfect).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from value_net import HAND_ID, TEST_FLOPS
+
+from apai.solvers.gtopen import GTOpenServer
+from apai.solvers.postflop import FLOP_TREE, StreetSolve
+from apai.solvers.value_net import COMPAT, FlopBoard, FlopNetSolve, N, format_range, load_net
+
+Strategy = dict[tuple[int, ...], dict[str, list[float]]]  # path -> combo -> action shares
+
+
+def steps(path: tuple[int, ...]) -> tuple:
+    return tuple(("action", a) for a in path)
+
+
+def values(node: dict) -> list[float]:
+    """Each player's average value at the root, in chips."""
+    w, ev = np.zeros((2, N)), np.zeros((2, N))
+    for p in (0, 1):
+        for h in node["players"][p]["hands"]:
+            i = HAND_ID[h["combo"]]
+            w[p, i], ev[p, i] = h["weight"], h["ev"]
+    mass = w * (w[::-1] @ COMPAT)
+    return [float((mass[p] * ev[p]).sum() / mass[p].sum()) for p in (0, 1)]
+
+
+def flop_strategy(solve: StreetSolve, paths) -> Strategy:
+    out = {}
+    for path in paths:
+        node = solve.node(steps(path))
+        out[path] = {h["combo"]: h["strategy"] for h in node["players"][node["player"]]["hands"]}
+    return out
+
+
+def compare(ref: StreetSolve, paths, other: Strategy) -> dict:
+    """Per decision: overall action shares of both, and the share of hands' play that differs,
+    weighted by how often the hand gets there in the reference."""
+    out = {}
+    for path in paths:
+        node = ref.node(steps(path))
+        hands = [h for h in node["players"][node["player"]]["hands"] if h["reach"] > 0]
+        w = np.array([h["reach"] * h["valid"] for h in hands])
+        a = np.array([h["strategy"] for h in hands])
+        mine = {HAND_ID[c]: s for c, s in other[path].items()}
+        b = np.array([mine[HAND_ID[h["combo"]]] for h in hands])
+        w = w / w.sum()
+        out["".join(map(str, path)) or "root"] = {
+            "actions": [x["kind"] for x in node["actions"]],
+            "full": [round(float(x), 3) for x in w @ a],
+            "candidate": [round(float(x), 3) for x in w @ b],
+            "differs": round(float(w @ np.abs(a - b).sum(1) / 2), 3),
+        }
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--net", action="append", default=[], help="NAME=FILE, repeatable")
+    ap.add_argument("--preflop", required=True, help="preflop.pkl written by value_net.py gen")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--flops", default=",".join(TEST_FLOPS))
+    ap.add_argument("--line", default="2,1")
+    ap.add_argument("--iterations", type=int, default=120, help="reference solve")
+    ap.add_argument("--resolve", type=int, default=60, help="iterations after each lock")
+    ap.add_argument("--net-iterations", type=int, default=100)
+    ap.add_argument("--few", type=int, default=30, help="GTOpen with few iterations, as a candidate; 0: off")
+    ap.add_argument("--threads", type=int, default=1)
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    line = pickle.loads(Path(args.preflop).read_bytes())[tuple(int(x) for x in args.line.split(","))]
+    pot, stack = line["pot"], line["stack"]
+    sizes = FLOP_TREE.sizes[0]
+    nets = {"checked down": None} | {k: load_net(f) for k, f in (x.split("=", 1) for x in args.net)}
+    results = []
+    for flop in args.flops.split(","):
+        cards = [flop[i : i + 2] for i in (0, 2, 4)]
+        t = time.time()
+        board = FlopBoard(cards)
+        row: dict = {"flop": flop, "line": args.line, "setup_s": round(time.time() - t, 2), "candidates": {}}
+        found: dict[str, Strategy] = {}
+        seconds = {}
+        for name, net in nets.items():
+            t = time.time()
+            s = FlopNetSolve(board, line["ranges"], pot, stack, net, sizes.bet, sizes.raise_)
+            s.run(args.net_iterations)
+            seconds[name] = time.time() - t
+            found[name] = {p: s.strategy(i) for p, i in s.paths().items()}
+            paths = list(s.paths())
+            acts = {p: (s.nodes[i].player, len(s.nodes[i].actions)) for p, i in s.paths().items()}
+        with GTOpenServer(threads=args.threads) as client:
+            text = [format_range(r) for r in line["ranges"]]
+            t = time.time()
+            few = args.few or args.iterations
+            ref = StreetSolve.solve(client, cards, *text, pot, stack, FLOP_TREE, few, 0.01)
+            for p, (who, n) in acts.items():
+                node = ref.node(steps(p))
+                assert (node["player"], len(node["actions"])) == (who, n), "the two trees differ"
+            if args.few:
+                seconds[f"full, {few} it"] = time.time() - t
+                found[f"full, {few} it"] = flop_strategy(ref, paths)
+                client.solve(max_iterations=args.iterations - few, target_exploit_pct=0.01)
+                ref._cache.clear()
+            row["full_s"], row["exploit_pct"] = round(time.time() - t, 1), client.status()["exploit_pct"]
+            base = values(ref.node(()))
+            row["value"] = [round(v, 4) for v in base]
+            for name, strat in found.items():
+                row["candidates"][name] = {
+                    "seconds": round(seconds[name], 2),
+                    "decisions": compare(ref, paths, strat),
+                }
+            for name, strat in found.items():
+                cost = []
+                for p in (0, 1):
+                    client._call("POST", "/api/locks/clear", {})
+                    for path in paths:
+                        if acts[path][0] != p:
+                            continue
+                        edits = [{"combo": c, "freqs": f} for c, f in strat[path].items()]
+                        client._call(
+                            "POST",
+                            "/api/lock",
+                            {
+                                "path": [{"type": "action", "index": a} for a in path],
+                                "mode": {"kind": "hands", "edits": edits},
+                                "label": "check",
+                            },
+                        )
+                    client.solve(max_iterations=args.resolve, target_exploit_pct=0.05)
+                    now = values(client.node([]))
+                    cost.append(round(100 * (base[p] - now[p]) / pot, 3))
+                row["candidates"][name]["cost_pct_pot"] = cost
+                print(
+                    flop,
+                    name,
+                    "cost % pot (OOP, IP)",
+                    cost,
+                    "s",
+                    row["candidates"][name]["seconds"],
+                    flush=True,
+                )
+        results.append(row)
+        Path(args.out).write_text(json.dumps(results, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
