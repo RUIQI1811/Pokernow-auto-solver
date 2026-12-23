@@ -1,8 +1,9 @@
 # Phase 9: multiway flops, solved the way Pluribus did
 
 Ruiqi asked on 2026-12-22 what Libratus and Pluribus offer us, and chose "plan and prototype
-first" for multiway pots. **Default off; the live server cannot switch it on. In a small cloud match
-against the rule bots it lost to the rule it would replace (see Checks), so it is not adopted.**
+first" for multiway pots. **Default off; the live server cannot switch it on. In small cloud matches
+against the rule bots it lost to the rule without reads and beat it with reads, narrowly. Not
+adopted yet: speed and a full match on the PC come first.**
 
 ## Today
 
@@ -140,22 +141,35 @@ Only seeds 0 and 7 were used while writing the code. A caveat that cannot be rem
 a multiway pot comes down to two players, the reads arm also uses the read in the heads-up solve,
 while the rule plays on as today. That is what live would do.
 
+### Result (2026-12-23, seeds 300 and 400, 658 multiway hands, 1679 decks)
+
+bb per multiway hand, 95% error over decks:
+
+| Table | hands | search − rule | reads − rule | reads − search |
+| --- | --- | --- | --- | --- |
+| station, passive, LAG | 303 | −2.2 ± 4.5 | +5.8 ± 5.2 | +8.0 ± 5.2 |
+| TAG, station, maniac | 355 | −1.6 ± 4.0 | +1.3 ± 3.8 | +2.9 ± 3.6 |
+| all | 658 | −1.9 ± 3.0 | **+3.3 ± 3.1** | +5.2 ± 3.1 |
+
+**By the rule above this is a win, but a narrow one**: the interval runs from +0.2 to +6.5
+(resampling whole decks gives +0.3 to +6.5). Per file, reads − rule is +8.8, +2.6, −0.1 and +2.8.
+Nearly all of the gain is on the loose table; on the other one it is not distinguishable from zero.
+No crash. The heads-up solve with a read took over in 66 of the hands; how much of the gain comes
+from those was not separated. Solves took 7.1 s on average with reads and 6.4 s without, on a
+cloud core with all four cores busy.
+
 ## Decision
 
-Keep the rule live. No match on the PC with this version: the cloud result already points the
-wrong way.
+Keep the rule live for now. The search with reads has earned the PC steps below. The search
+without reads is dropped: it lost or was level in both cloud runs.
 
 ## Next steps (each needs its own go)
 
-1. **Reads in multiway pots** (cloud, no PC time). A read fits the method: lock a known
-   opponent's decisions on the street to his read, as heads-up, and let him play on in the style
-   his read says (a calling station mostly in the call style). Then repeat `multiway_ab.py` with
-   reads in the search arm on fresh seeds. Go on only if search − rule is above zero there.
-2. **Speed on the PC** (about 10 minutes, after the two tests now queued there):
+1. **Speed on the PC** (about 10 minutes, after the two tests now running there):
    `python scripts/probe_multiway_search.py --preflop ring6-100bb --boards 5`. Limit: our solve
    ≤ 5 s on wide flops, so a decision stays inside the 10 s rule. If GTOpen's GPU 3-way turn
    and river take ≤ 3 s, use them there: they solve to the end, as Pluribus did.
-3. **Match on the PC** against the live version (R6 settings): lineups mixed / soft / hard, 500
+2. **Match on the PC** against the live version (R6 settings): lineups mixed / soft / hard, 500
    decks, seed 0, `--save-hands`, arms `--hero offset` and `--hero offset --multiway-search`.
    Usual rule: pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no
    crash. Only then the live server.
