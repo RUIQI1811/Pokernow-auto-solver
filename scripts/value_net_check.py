@@ -130,6 +130,7 @@ def main() -> None:
             paths = list(s.paths())
             acts = {p: (s.nodes[i].player, len(s.nodes[i].actions)) for p, i in s.paths().items()}
         with GTOpenServer(threads=args.threads) as client:
+            client.timeout = 7200
             text = [format_range(r) for r in line["ranges"]]
             t = time.time()
             few = args.few or args.iterations

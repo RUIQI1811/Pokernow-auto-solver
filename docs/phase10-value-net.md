@@ -1,7 +1,8 @@
 # Phase 10: a value network for the turn (ReBeL's idea on hold'em)
 
 Ruiqi asked on 2026-12-23 to try to bring [ReBeL](https://github.com/facebookresearch/rebel) in.
-**This is a prototype. Nothing in the live server or in any agent uses it.**
+**Prototype, tried and not adopted: fast, but it missed the accuracy bar set beforehand. Nothing in
+the live server or in any agent uses it.**
 
 ## What can be taken from ReBeL
 
@@ -58,3 +59,69 @@ iterations (what live spends on a flop with a read: 20 before the lock, 30 after
   negative costs. On a turn spot the corrected method costs a strategy locked onto itself 0.00%.
 * If it passes, the next question is whether it is *useful*: seconds per solve against GTOpen
   on the same machine. Only then is a test on Ruiqi's PC worth asking for.
+
+## Result (2026-12-23, cloud CPU, 4 cores)
+
+**The network does not pass: mean cost 0.86% of the pot over the 16 cases, against the 0.5% bar.**
+Not adopted, nothing in any agent or the live server uses it.
+
+Data: 8,000 turns with made-up ranges, 5,300 from flop solves with the first network (ReBeL's
+loop), about 75 minutes on 4 cores. Training: 13 minutes.
+
+**Value error** (reach-weighted, percent of the pot at the turn; 400 turns out of flop solves, not
+trained on): checked down 21.2, first network 3.3, second network 2.8.
+
+**Cost of the flop strategy**, percent of the 5bb flop pot (locked games solved to 0.09-0.22%):
+
+| Flop | out of position | in position |
+| --- | --- | --- |
+| Kh7d2c | 0.48 | 0.10 |
+| KsJs5h | 0.82 | 0.09 |
+| AsQd4c | 0.46 | 0.05 |
+| Ad9s9c | 0.32 | 0.27 |
+| 9h8h6c | 2.05 | 0.38 |
+| 5c4h2d | **5.27** | 0.79 |
+| 7s7d3c | 0.79 | 0.28 |
+| Td8d6d | 1.02 | 0.56 |
+
+Nine of the 16 are within the bar; the median is 0.47. The bad ones are the big blind on low, connected flops.
+The network has the button raise a bet too rarely (12% against 26% on 5c4h2d), so betting into
+him looks better than it is (38% against 26%). Likely reason: after a raise the pot is five
+times the flop pot, so an error of 3% of *that* pot is about 15% of the flop pot.
+
+**The other two candidates**, measured on four of the flops only (Kh7d2c, KsJs5h, 9h8h6c, 5c4h2d;
+time), mean of the 8 cases:
+
+| | cost, % of pot |
+| --- | --- |
+| checked down after the flop (no network) | 7.7 |
+| the network | 1.25 |
+| GTOpen, 50 iterations (what live spends) | 0.19 |
+
+So the network carries most of what the later streets are worth, and is still well behind the
+solver we have.
+
+**Speed**, same machine, 4 threads: network 1.7 s to set up the flop + 4.8 s for 100 iterations;
+GTOpen about 59 s for 50 iterations and 140 s for 120. So 9 to 20 times faster on a CPU. A GPU was
+not measured.
+
+**Would more data fix it?** Same network, held-out error by number of training turns:
+
+| turns | 1,700 | 3,400 | 6,800 | 13,300 |
+| --- | --- | --- | --- | --- |
+| error, % of pot | 3.05 | 2.71 | 2.34 | 2.12 |
+
+Each doubling removes about 12%. If that went on, halving the error would take roughly 50 times the
+data (40-60 hours at this speed on the cloud cores). A better network or more weight on raised
+pots may be cheaper; neither was tried.
+
+## What it means
+
+* For heads-up it is not worth going on: the PC already plays a hand in 1.3-1.9 s including the
+  flop solve, so there is little time to win and accuracy to lose. Earlier tests also showed that a
+  finer flop solution moves little against our opponents.
+* It could pay where the full solve does not fit at all: 3-way flops (15.5 GB in GTOpen,
+  docs/phase9-multiway-search.md), whose search now ends in a made-up rule. That needs a
+  three-player network and 3-way turn solves as answers, which are far slower to make.
+* Known gaps if it is picked up again: no locks to a read in `FlopNetSolve`, 100bb only, no 4-bet
+  pots, turn solves use one bet size per street as `FLOP_TREE` does.

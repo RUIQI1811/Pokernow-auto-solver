@@ -431,6 +431,7 @@ class FlopNetSolve:
         tot = pos.sum(0)
         return torch.where(tot > 0, pos / tot.clamp_min(1e-12), 1 / len(pos))
 
+    @torch.no_grad()
     def _sweep(self, strategy) -> tuple[dict, dict]:
         """Reaches and counterfactual values of both players at every node under ``strategy``."""
         reach = {0: torch.stack(self.range)}
