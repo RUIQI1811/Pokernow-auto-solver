@@ -1,0 +1,196 @@
+diff --git a/sharingan-1/blueprint/src/compact.rs b/sharingan-1/blueprint/src/compact.rs
+index f435272..d2170e5 100644
+--- a/sharingan-1/blueprint/src/compact.rs
++++ b/sharingan-1/blueprint/src/compact.rs
+@@ -50,8 +50,12 @@ use crate::store::infoset_key;
+ use rayon::prelude::*;
+ use std::fs::{File, OpenOptions};
+ use std::io::{self, Write};
++#[cfg(unix)]
+ use std::os::fd::AsRawFd;
++#[cfg(unix)]
+ use std::os::unix::fs::FileExt;
++#[cfg(windows)]
++use crate::sys::FileExt;
+ use std::path::Path;
+ use std::time::Instant;
+ 
+@@ -72,6 +76,7 @@ fn bad(msg: impl Into<String>) -> io::Error {
+ // mmap (std only; no extra crates)
+ // ---------------------------------------------------------------------------------------
+ 
++#[cfg(unix)]
+ extern "C" {
+     fn mmap(addr: *mut std::ffi::c_void, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut std::ffi::c_void;
+     fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
+@@ -101,13 +106,18 @@ impl Mmap {
+         if len == 0 {
+             return Ok(Mmap { ptr: std::ptr::NonNull::<u64>::dangling().as_ptr() as *const u8, len: 0 });
+         }
++        #[cfg(windows)]
++        return Ok(Mmap { ptr: crate::sys::map(&f)?, len });
+         // PROT_READ = 1, MAP_PRIVATE = 2 on Linux and macOS.
+-        // SAFETY: valid fd, length from metadata; failure is checked.
+-        let p = unsafe { mmap(std::ptr::null_mut(), len, 1, 2, f.as_raw_fd(), 0) };
+-        if p as isize == -1 {
+-            return Err(io::Error::last_os_error());
++        #[cfg(unix)]
++        {
++            // SAFETY: valid fd, length from metadata; failure is checked.
++            let p = unsafe { mmap(std::ptr::null_mut(), len, 1, 2, f.as_raw_fd(), 0) };
++            if p as isize == -1 {
++                return Err(io::Error::last_os_error());
++            }
++            Ok(Mmap { ptr: p as *const u8, len })
+         }
+-        Ok(Mmap { ptr: p as *const u8, len })
+     }
+     #[inline(always)]
+     pub fn bytes(&self) -> &[u8] {
+@@ -120,16 +130,20 @@ impl Mmap {
+     pub fn is_empty(&self) -> bool {
+         self.len == 0
+     }
++    #[cfg_attr(windows, allow(unused_variables))]
+     pub fn advise(&self, a: Advice) {
++        #[cfg(unix)]
+         if self.len > 0 {
+             // SAFETY: advisory call on our own mapping.
+             unsafe { madvise(self.ptr as *mut std::ffi::c_void, self.len, a as i32) };
+         }
+     }
+     /// Advise only `[off, off+len)` (page-rounded inwards).
++    #[cfg_attr(windows, allow(unused_variables))]
+     pub fn advise_range(&self, off: usize, len: usize, a: Advice) {
+         let start = (off + 4095) & !4095;
+         let end = (off + len).min(self.len) & !4095;
++        #[cfg(unix)]
+         if end > start {
+             // SAFETY: range inside our mapping.
+             unsafe { madvise((self.ptr as usize + start) as *mut std::ffi::c_void, end - start, a as i32) };
+@@ -141,7 +155,14 @@ impl Drop for Mmap {
+     fn drop(&mut self) {
+         if self.len > 0 {
+             // SAFETY: unmapping exactly what we mapped.
+-            unsafe { munmap(self.ptr as *mut std::ffi::c_void, self.len) };
++            #[cfg(unix)]
++            unsafe {
++                munmap(self.ptr as *mut std::ffi::c_void, self.len)
++            };
++            #[cfg(windows)]
++            unsafe {
++                crate::sys::unmap(self.ptr)
++            };
+         }
+     }
+ }
+diff --git a/sharingan-1/blueprint/src/lib.rs b/sharingan-1/blueprint/src/lib.rs
+index 97cac19..a95aa2d 100644
+--- a/sharingan-1/blueprint/src/lib.rs
++++ b/sharingan-1/blueprint/src/lib.rs
+@@ -1,6 +1,8 @@
+ //! Pluribus blueprint computation (supplementary Algorithm 1): external-sampling MCCFR with
+ //! linear discounting and negative-regret pruning over the abstract six-player game.
+ 
++#[cfg(windows)]
++pub mod sys;
+ pub mod store;
+ pub mod trainer;
+ pub mod io;
+diff --git a/sharingan-1/blueprint/src/snapshot.rs b/sharingan-1/blueprint/src/snapshot.rs
+index 69b3c7d..0fac9c2 100644
+--- a/sharingan-1/blueprint/src/snapshot.rs
++++ b/sharingan-1/blueprint/src/snapshot.rs
+@@ -19,7 +19,10 @@
+ use crate::store::{Slot, Store};
+ use std::fs::File;
+ use std::io::{self, BufWriter, Read, Write};
++#[cfg(unix)]
+ use std::os::unix::fs::FileExt;
++#[cfg(windows)]
++use crate::sys::FileExt;
+ use std::path::Path;
+ use std::sync::atomic::Ordering::Relaxed;
+ 
+diff --git a/sharingan-1/blueprint/src/sys.rs b/sharingan-1/blueprint/src/sys.rs
+new file mode 100644
+index 0000000..04ccb9f
+--- /dev/null
++++ b/sharingan-1/blueprint/src/sys.rs
+@@ -0,0 +1,76 @@
++//! Positioned file IO and read-only file mapping on Windows. Added by the adaptive poker
++//! project's sharingan-windows.patch; Unix builds keep using std::os::unix and mmap.
++
++use std::ffi::c_void;
++use std::fs::File;
++use std::io;
++use std::os::windows::fs::FileExt as WinFileExt;
++use std::os::windows::io::AsRawHandle;
++
++/// The two methods of `std::os::unix::fs::FileExt` this crate uses.
++pub trait FileExt {
++    fn read_exact_at(&self, buf: &mut [u8], off: u64) -> io::Result<()>;
++    fn write_all_at(&self, buf: &[u8], off: u64) -> io::Result<()>;
++}
++
++impl FileExt for File {
++    fn read_exact_at(&self, mut buf: &mut [u8], mut off: u64) -> io::Result<()> {
++        while !buf.is_empty() {
++            match self.seek_read(buf, off)? {
++                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
++                n => {
++                    buf = &mut buf[n..];
++                    off += n as u64;
++                }
++            }
++        }
++        Ok(())
++    }
++    fn write_all_at(&self, mut buf: &[u8], mut off: u64) -> io::Result<()> {
++        while !buf.is_empty() {
++            match self.seek_write(buf, off)? {
++                0 => return Err(io::ErrorKind::WriteZero.into()),
++                n => {
++                    buf = &buf[n..];
++                    off += n as u64;
++                }
++            }
++        }
++        Ok(())
++    }
++}
++
++#[link(name = "kernel32")]
++extern "system" {
++    fn CreateFileMappingW(file: *mut c_void, sa: *mut c_void, prot: u32, hi: u32, lo: u32, name: *const u16) -> *mut c_void;
++    fn MapViewOfFile(map: *mut c_void, access: u32, off_hi: u32, off_lo: u32, len: usize) -> *mut c_void;
++    fn UnmapViewOfFile(p: *const c_void) -> i32;
++    fn CloseHandle(h: *mut c_void) -> i32;
++}
++
++/// Map the whole (non-empty) file read-only.
++pub fn map(f: &File) -> io::Result<*const u8> {
++    const PAGE_READONLY: u32 = 2;
++    const FILE_MAP_READ: u32 = 4;
++    // SAFETY: valid file handle; every failure is checked. The view keeps the mapping alive
++    // after its handle is closed.
++    unsafe {
++        let m = CreateFileMappingW(f.as_raw_handle(), std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null());
++        if m.is_null() {
++            return Err(io::Error::last_os_error());
++        }
++        let p = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
++        let err = io::Error::last_os_error();
++        CloseHandle(m);
++        if p.is_null() {
++            return Err(err);
++        }
++        Ok(p as *const u8)
++    }
++}
++
++/// # Safety
++/// `p` must come from [`map`] and must not be used afterwards.
++pub unsafe fn unmap(p: *const u8) {
++    unsafe { UnmapViewOfFile(p as *const c_void) };
++}

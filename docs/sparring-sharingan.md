@@ -1,0 +1,80 @@
+# Sparring opponent: a third-party Pluribus re-implementation
+
+Ruiqi asked on 2026-12-23 to try adding one of the unofficial Pluribus copies on GitHub.
+Pluribus itself was never released. Use here: **simulation only**, a stronger 6-max opponent
+than the rule bots. Nothing uses it by default and the live server cannot reach it.
+
+## Which one
+
+Read before running (2026-12-23). Only one ships a trained 6-max no-limit strategy under a
+licence we can use:
+
+| Repository | What is there | Licence | Verdict |
+| --- | --- | --- | --- |
+| [markokraemer/poker-sharingan](https://github.com/markokraemer/poker-sharingan) | Rust; trainer, blueprints for 6 players 100bb (28–187 GB), turn/river search, local HTTP server | Apache-2.0 | **used** |
+| [PokerBotAI/pluribus](https://github.com/PokerBotAI/pluribus) = [whatsdis/pluribus](https://github.com/whatsdis/pluribus) | one file that is not valid Python (`compile` fails), "has not been tested" | none | no |
+| [agnarbjoernstad/Pluribus](https://github.com/agnarbjoernstad/Pluribus) (was Agnar22) | Kuhn poker only; hold'em and search unticked in its roadmap | MIT | no |
+| [zanussbaum/pluribus](https://github.com/zanussbaum/pluribus) | Kuhn and Leduc only | none | no |
+| [fedden/poker_ai](https://github.com/fedden/poker_ai) | trainer, no strategy file in the repository, last push 2023 | GPL-3.0 | no |
+| [conorarmstrong/noregrets](https://github.com/conorarmstrong/noregrets) | full 2–6 player engine; blueprints sold separately | MIT (code) | no strategy |
+| [dberweger2017/CFR-NLHE-6max](https://github.com/dberweger2017/CFR-NLHE-6max) | released models are for 2 and 3 players | MIT, one dependency unclear | no 6-max |
+| [c-heidt/pluribus-opponent-exploitation](https://github.com/c-heidt/pluribus-opponent-exploitation) | master's thesis: opponent exploitation inside the search | none | no code reuse; ideas only |
+
+## What was added
+
+* `scripts/build_sharingan.sh`: clone at the pinned commit `6a11d9b4e`, build. On Windows it
+  first applies `scripts/sharingan-windows.patch` (upstream is Linux/macOS only: the patch adds
+  file mapping and positioned IO, no strategy change).
+* `apai.solvers.sharingan`: starts `sharingan-serve` on a free port of 127.0.0.1 (upstream's
+  default listens on every interface) and talks to it. None of its code is copied into `src/`.
+* `apai.agents.sharingan.SharinganAgent`: sends our cards, the board and the public history,
+  plays the answer. Counts `blueprint`, `search`, `fallback` (`empty_blueprint` = the strategy
+  file has no entry), `request_error`.
+* `scripts/ring_vs_bots.py`: `sharingan` works in `--lineups` and as `--hero`.
+
+What we read in its source: `sharingan-serve` opens one outgoing connection only with
+`--arena-auth-url`, which we never set; hole cards are not logged.
+
+## Limits
+
+* Trained for 6 players at 100bb. 3–5 players are played as 6 with folded seats; heads-up has
+  no matching entries. It never commits more than 150bb in a hand (its own guard).
+* Its author measured trained attackers that beat it by +2,466 ± 75 mbb per hand (about
+  247 bb/100), mostly through bet sizes it does not know. Our bets are often such sizes, so
+  winning against it is not proof of strength. It does not adapt to anybody.
+* Files: B-local 28.3 GB (`--sharingan-sizing local`), SHARINGAN-1 124.7 GB and SHARINGAN-2
+  169.9 GB (`medium`). They are memory-mapped: disk is needed, RAM only makes it faster. The
+  wrong sizing plays garbage without an error.
+
+## Setup
+
+```bash
+scripts/build_sharingan.sh && export SHARINGAN_DIR=../poker-sharingan
+# card buckets, 0.28 GB: 2 minutes on 4 cores
+(cd $SHARINGAN_DIR && target/release/build_buckets data/buckets-200 200 200 200 200000)
+# a strategy file from huggingface.co/markokraemer/sharingan-1 (join the parts, check the sha256)
+python scripts/ring_vs_bots.py --hero tag --lineups "s5=sharingan,sharingan,sharingan,sharingan,sharingan" \
+  --sharingan-blueprint B-local-2e10.plcp --sharingan-sizing local --decks 500 --tag TAG-S5
+```
+
+## Plumbing check (2026-12-23, cloud)
+
+A throwaway `tiny` strategy (2M iterations, 3 minutes on 4 cores), so these say nothing about
+strength: 3 lineups × 60 decks × 6 seats, 1,529 hero decisions, 0 refused, 0 fallback, about
+1 ms per decision; search answers on turn and river. 40 decks each at 6 players 100bb, 3 players
+100bb and 6 players 38bb: 0 refused, 0 illegal. The Windows build, run under Wine, gave the same
+action and probabilities as Linux in 519 of 519 decisions.
+
+## Strength check (decided before running)
+
+Blueprint B-local, no search, in the cloud. 500 decks × 6 seats, seed 0, per-hand reseeding.
+
+1. **S5**: each rule bot (tag, lag, nit, station, maniac, passive) in turn as `--hero` at a
+   table of five Sharingan.
+2. **S6 − TAG6**: `--hero sharingan` against the usual three lineups, minus `--hero tag` on the
+   same decks (`compare_ring.py`).
+
+**Worth keeping as a sparring opponent** when every rule bot has a mean below 0 in S5 and the
+pooled 95% upper bound is below 0; at most 2% of its decisions are fallbacks; no crash.
+S6 − TAG6 is reported, not part of the rule: Sharingan does not exploit weak bots, so a TAG bot
+may well win more from them.
