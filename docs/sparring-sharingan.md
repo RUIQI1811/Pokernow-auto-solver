@@ -106,6 +106,30 @@ one; it is not part of the rule. The nit's loss is not established in either run
   does not punish weak bots: a TAG bot earns more at the mixed table (station and maniac).
 * About 3 ms per decision on 4 cores with 15 GB RAM.
 
-So it is a sound, harder opponent, not a better way to beat weak players. Not done: our own
-agent (R6, reads) against it, which needs the solved preflop and the GPU on Ruiqi's PC, and
-its turn/river search.
+So it is a sound, harder opponent, not a better way to beat weak players. Not done: its
+turn/river search, and our own agent against it (next section).
+
+## Our own agent against it (approved by Ruiqi 2026-12-23; written before the run)
+
+On Ruiqi's PC, scheduled task `apai-sharingan`, which waits until `apai-multiway` has finished
+(`# ALL_DONE` or `# FAILED` in its log). Table: our seat and five Sharingan (B-local, no search),
+6 players, 100bb, **1000 decks** × 6 seats, seed 0, `--save-hands`, default iterations. Three
+heroes on the same cards:
+
+* **R5** = `--hero offset` (the live 6-max settings: GTO plus reads),
+* **G5** = `--hero gto` (no reads),
+* **T5** = `--hero tag`, the usual reference bot.
+
+This is a measurement, not a proposal: whatever comes out, nothing live changes without a new
+question to Ruiqi. What we will say:
+
+1. **How we do**: R5's bb/100 with its 95% interval. "Wins" if the interval is above 0, "loses" if
+   it is below 0, otherwise "not distinguishable from break-even".
+2. **Do the reads hurt against a strong player who has few leaks?** R5 − G5, paired by deck.
+   Usual limit: fine if the 95% lower bound is ≥ −20 bb/100; below that it is a problem to look
+   into for the live settings.
+3. R5 − T5, paired by deck, for scale.
+
+Also reported: decision time, fallbacks of both programs, crashes. Known limits: five copies of
+one program are not a table of different strong players; all five reads see the same style;
+and Sharingan has holes against bet sizes it does not know, so a win may come from those.
