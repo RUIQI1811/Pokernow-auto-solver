@@ -174,8 +174,14 @@ One scheduled task, `apai-multiway`, that waits until both running phase-8 tests
    solve on the GPU (at most 20 minutes): if it takes ≤ 3 s it could replace ours there later.
 2. **Match** against the live version, both arms at the same time, 500 decks per lineup (mixed,
    soft, hard), seed 0, `--save-hands`: L6 = `--hero offset`, M6 = `--hero offset
-   --multiway-search`. Compared with `compare_ring.py L6.json M6.json` over all decks. Usual rule:
+   --multiway-search`. **Opponents: the v2 bots** (`tag_v2` and so on, same lineups). Compared with `compare_ring.py L6.json M6.json` over all decks. Usual rule:
    pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no crash. Also
    reported: per lineup, slowest decision, share of decisions over 10 s, fallbacks.
+
+Changed on 2026-12-23, before any of it ran: the plan first had the original bots. Ruiqi pointed
+out that those are flawed (they hardly fold to bets, whatever the size) and suggested leaving them
+out. At six seats the v2 bots play the same preflop, so the number of multiway pots stays the
+same; after the flop they need 1.3 to 1.7 times better odds to call. **The cloud matches above
+were played against the original bots**, so their result may not carry over.
 
 If it passes, putting it live is a separate question to Ruiqi.
