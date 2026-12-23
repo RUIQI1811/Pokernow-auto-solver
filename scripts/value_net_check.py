@@ -13,6 +13,7 @@ For each test flop (none of them in the training data), 100bb heads-up, FLOP_TRE
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import pickle
 import time
@@ -24,7 +25,7 @@ from value_net import HAND_ID, TEST_FLOPS
 
 from apai.solvers.gtopen import GTOpenServer
 from apai.solvers.postflop import FLOP_TREE, StreetSolve
-from apai.solvers.value_net import COMPAT, FlopBoard, FlopNetSolve, N, format_range, load_net
+from apai.solvers.value_net import COMBOS, COMPAT, SUITS, FlopBoard, FlopNetSolve, N, format_range, load_net
 
 Strategy = dict[tuple[int, ...], dict[str, list[float]]]  # path -> combo -> action shares
 
@@ -49,6 +50,23 @@ def flop_strategy(solve: StreetSolve, paths) -> Strategy:
     for path in paths:
         node = solve.node(steps(path))
         out[path] = {h["combo"]: h["strategy"] for h in node["players"][node["player"]]["hands"]}
+    return out
+
+
+def symmetric(strategy: Strategy, flop: list[str]) -> Strategy:
+    """The same play for hands that differ only by a renaming of suits this flop cannot tell apart
+    (GTOpen solves such hands as one and refuses a lock that splits them, even by rounding)."""
+    same = [
+        p for p in itertools.permutations(SUITS) if {c[0] + p[SUITS.index(c[1])] for c in flop} == set(flop)
+    ]
+    out = {}
+    for path, hands in strategy.items():
+        ids = {HAND_ID[c]: np.array(f) for c, f in hands.items()}
+        out[path] = {}
+        for i in ids:
+            c = COMBOS[i]
+            twins = {HAND_ID["".join(x if x not in SUITS else p[SUITS.index(x)] for x in c)] for p in same}
+            out[path][c] = [float(x) for x in np.mean([ids[t] for t in sorted(twins)], axis=0).round(6)]
     return out
 
 
@@ -81,9 +99,13 @@ def main() -> None:
     ap.add_argument("--flops", default=",".join(TEST_FLOPS))
     ap.add_argument("--line", default="2,1")
     ap.add_argument("--iterations", type=int, default=120, help="reference solve")
-    ap.add_argument("--resolve", type=int, default=60, help="iterations after each lock")
+    ap.add_argument("--resolve", type=int, default=120, help="iterations with each lock")
+    ap.add_argument("--cost", default="", help="only these candidates get locked solves (default: all)")
+    ap.add_argument(
+        "--target", type=float, default=0.15, help="stop these two at this exploitability, %% pot"
+    )
     ap.add_argument("--net-iterations", type=int, default=100)
-    ap.add_argument("--few", type=int, default=30, help="GTOpen with few iterations, as a candidate; 0: off")
+    ap.add_argument("--few", type=int, default=50, help="GTOpen with few iterations, as a candidate; 0: off")
     ap.add_argument("--threads", type=int, default=1)
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
@@ -118,20 +140,24 @@ def main() -> None:
             if args.few:
                 seconds[f"full, {few} it"] = time.time() - t
                 found[f"full, {few} it"] = flop_strategy(ref, paths)
-                client.solve(max_iterations=args.iterations - few, target_exploit_pct=0.01)
+                client.solve(max_iterations=args.iterations - few, target_exploit_pct=args.target)
                 ref._cache.clear()
             row["full_s"], row["exploit_pct"] = round(time.time() - t, 1), client.status()["exploit_pct"]
             base = values(ref.node(()))
             row["value"] = [round(v, 4) for v in base]
+            found = {name: symmetric(strat, cards) for name, strat in found.items()}
             for name, strat in found.items():
                 row["candidates"][name] = {
                     "seconds": round(seconds[name], 2),
                     "decisions": compare(ref, paths, strat),
                 }
             for name, strat in found.items():
-                cost = []
+                if args.cost and name not in args.cost.split(","):
+                    continue
+                cost, left = [], []
                 for p in (0, 1):
-                    client._call("POST", "/api/locks/clear", {})
+                    # from scratch: going on from the reference, its averages wash out too slowly
+                    client.build_spot(ref.spot)
                     for path in paths:
                         if acts[path][0] != p:
                             continue
@@ -145,17 +171,18 @@ def main() -> None:
                                 "label": "check",
                             },
                         )
-                    client.solve(max_iterations=args.resolve, target_exploit_pct=0.05)
+                    st = client.solve(max_iterations=args.resolve, target_exploit_pct=args.target)
                     now = values(client.node([]))
+                    left.append(round(st["exploit_pct"], 3))
                     cost.append(round(100 * (base[p] - now[p]) / pot, 3))
-                row["candidates"][name]["cost_pct_pot"] = cost
+                row["candidates"][name] |= {"cost_pct_pot": cost, "exploit_pct": left}
                 print(
                     flop,
                     name,
                     "cost % pot (OOP, IP)",
                     cost,
-                    "s",
-                    row["candidates"][name]["seconds"],
+                    "solved to %",
+                    left,
                     flush=True,
                 )
         results.append(row)

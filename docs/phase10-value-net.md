@@ -47,10 +47,14 @@ which is possible because our turn trees are small.
 (Kh7d2c, AsQd4c, 9h8h6c, 7s7d3c, 5c4h2d, Td8d6d, KsJs5h, Ad9s9c), raised pot (5bb pot, 97.5bb
 behind). The measure is the **cost** of a flop strategy: lock it for one player, let GTOpen
 re-solve everything else, and see how much of the pot he loses against the full solve. Compared:
-the network, the hand checked down after the flop (no network), and GTOpen itself with 30
-iterations (what live uses when it re-solves a flop with a read).
+the network, the hand checked down after the flop (no network), and GTOpen itself with 50
+iterations (what live spends on a flop with a read: 20 before the lock, 30 after).
 
 * The network passes if its mean cost over the 16 cases is **at most 0.5% of the pot** (the
   accuracy we accept in the flop library) and clearly below checking down.
+* The reference and every locked game are solved from scratch for up to 120 iterations (about 0.2% of
+  the pot). Two earlier tries were stopped because the measurement was wrong, not the network: they
+  went on from the reference after locking, stayed 1-3% away from a solution, and gave impossible
+  negative costs. On a turn spot the corrected method costs a strategy locked onto itself 0.00%.
 * If it passes, the next question is whether it is *useful*: seconds per solve against GTOpen
   on the same machine. Only then is a test on Ruiqi's PC worth asking for.

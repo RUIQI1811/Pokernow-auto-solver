@@ -234,7 +234,7 @@ def cmd_gen(args) -> None:
                 rows, k = [], k + 1
 
 
-def policy_spots(rng, net_path: str, per_flop: int = 24):
+def policy_spots(rng, net_path: str, per_flop: int = 72):
     """Turns reached in flop solves with the current network, at a random moment of the solve."""
     import torch
 
