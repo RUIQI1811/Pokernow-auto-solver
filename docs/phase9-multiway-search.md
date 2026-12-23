@@ -163,13 +163,19 @@ cloud core with all four cores busy.
 Keep the rule live for now. The search with reads has earned the PC steps below. The search
 without reads is dropped: it lost or was level in both cloud runs.
 
-## Next steps (each needs its own go)
+## On the PC (approved by Ruiqi 2026-12-23; written before the run)
 
-1. **Speed on the PC** (about 10 minutes, after the two tests now running there):
-   `python scripts/probe_multiway_search.py --preflop ring6-100bb --boards 5`. Limit: our solve
-   ≤ 5 s on wide flops, so a decision stays inside the 10 s rule. If GTOpen's GPU 3-way turn
-   and river take ≤ 3 s, use them there: they solve to the end, as Pluribus did.
-2. **Match on the PC** against the live version (R6 settings): lineups mixed / soft / hard, 500
-   decks, seed 0, `--save-hands`, arms `--hero offset` and `--hero offset --multiway-search`.
-   Usual rule: pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no
-   crash. Only then the live server.
+One scheduled task, `apai-multiway`, that waits until both running phase-8 tests are finished
+(`# ALL_DONE` in their logs) and then does the two steps by itself. Nothing live changes.
+
+1. **Speed**: `probe_multiway_search.py --preflop ring6-100bb --boards 5 --no-ref`. Go on only if
+   every one of the 15 solves (5 flops, turns and rivers, wide ranges, 200 iterations) takes at
+   most 5 s; otherwise stop and report. Then, for information only, the turn and river again with GTOpen's full 3-way
+   solve on the GPU (at most 20 minutes): if it takes ≤ 3 s it could replace ours there later.
+2. **Match** against the live version, both arms at the same time, 500 decks per lineup (mixed,
+   soft, hard), seed 0, `--save-hands`: L6 = `--hero offset`, M6 = `--hero offset
+   --multiway-search`. Compared with `compare_ring.py L6.json M6.json` over all decks. Usual rule:
+   pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no crash. Also
+   reported: per lineup, slowest decision, share of decisions over 10 s, fallbacks.
+
+If it passes, putting it live is a separate question to Ruiqi.
