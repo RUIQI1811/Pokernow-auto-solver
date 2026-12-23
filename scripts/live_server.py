@@ -75,6 +75,12 @@ def main() -> None:
         "--fold-curve",
         action="store_true",
         help="the read's fold share grows with the bet size, along one curve per opponent "
+        "(docs/phase8-dynamic-size.md; did not pass its match)",
+    )
+    ap.add_argument(
+        "--raise-reads",
+        action="store_true",
+        help="read the opponent's answers to raises apart from his answers to bets "
         "(docs/phase8-dynamic-size.md; not match-tested yet)",
     )
     ap.add_argument(
@@ -126,6 +132,7 @@ def main() -> None:
                 pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
                 exact_size=args.exact_size,
                 fold_curve=args.fold_curve,
+                raise_reads=args.raise_reads,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

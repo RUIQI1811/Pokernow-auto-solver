@@ -10,7 +10,7 @@ from apai.core.types import ActionKind as K
 from apai.core.types import ActionRecord, HandHistory, Street
 from apai.features.decisions import AGGRESSIVE, FOLD
 from apai.modeling.fold_curve import SLOPE, FoldCurve, pot_odds
-from apai.solvers.locking import VillainNode, apply_locks
+from apai.solvers.locking import VillainNode, apply_locks, range_freqs
 
 CELL = ("river", "caller", "facing_bet")
 
@@ -139,3 +139,42 @@ def test_locks_use_the_size_each_node_faces():
     assert (rep.locked, rep.frozen) == (2, 1)
     assert [round(x["freqs"][0], 3) for x in c.locks[:2]] == [0.1, 0.7]
     assert c.locks[2] == {"kind": "freeze"} and c.locks[0]["freqs"][AGGRESSIVE] == pytest.approx(0.1)
+
+
+def _raised_hand(i, answer):
+    """As :func:`_hand`, but b bets 6 into 12, a raises to 24 and b answers the raise."""
+    h = _hand(i, 6, K.CALL)
+    h.actions[4:] = [
+        ActionRecord(Street.FLOP, 1, K.BET, 6, 0),
+        ActionRecord(Street.FLOP, 0, K.RAISE, 24, 0),
+        ActionRecord(Street.FLOP, 1, answer, 18 if answer is K.CALL else 0, 0),
+    ]
+    return h
+
+
+def _folds_to_bets_not_raises(raises, **kw):
+    tr = ReadTracker("b", refresh=60, **kw)
+    for i in range(60 - raises):
+        tr.observe(_hand(i, 9, K.FOLD if i % 10 < 7 else K.CALL))
+    for i in range(raises):
+        tr.observe(_raised_hand(100 + i, K.CALL))
+    return tr
+
+
+def test_raise_reads_keep_folds_to_bets_out_of_the_answer_to_a_raise():
+    cell = ("flop", "caller", "facing_raise")
+    old, new = (_folds_to_bets_not_raises(10, fold_curve=True, raise_reads=on) for on in (False, True))
+    assert old.targets()(*cell)[FOLD] > 0.4  # 10 raises are too few: borrowed from bets
+    assert new.targets()(*cell) is None  # no read, so he stays at the solved strategy
+    old, new = (_folds_to_bets_not_raises(25, fold_curve=True, raise_reads=on) for on in (False, True))
+    assert new.targets()(*cell)[FOLD] < 0.1
+    assert new.sized_targets()(*cell, 0.75)[FOLD] < old.sized_targets()(*cell, 0.75)[FOLD]
+    # another street has no raises of its own: it borrows from raises, never from bets
+    assert new.targets()("turn", "caller", "facing_raise")[FOLD] < 0.1
+    assert new.targets()("turn", "caller", "facing_bet")[FOLD] > 0.5
+
+
+def test_facing_an_all_in_the_raising_share_calls():
+    kinds, cur, read = ["fold", "call"], np.array([0.5, 0.5]), np.array([0.4, 0.4, 0.2])
+    assert range_freqs(kinds, cur, read) == pytest.approx([0.5, 0.5])
+    assert range_freqs(kinds, cur, read, raise_to_call=True) == pytest.approx([0.4, 0.6])

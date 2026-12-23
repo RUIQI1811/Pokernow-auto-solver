@@ -74,12 +74,18 @@ def node_freqs(raw: dict, player: int) -> np.ndarray:
     return (s * w[:, None]).sum(0) / max(w.sum(), 1e-12)
 
 
-def range_freqs(kinds: list[str], current: np.ndarray, target: np.ndarray) -> list[float]:
+def range_freqs(
+    kinds: list[str], current: np.ndarray, target: np.ndarray, raise_to_call: bool = False
+) -> list[float]:
     """Per-action frequencies for a range lock: fold / passive / aggressive mass from
-    ``target``, the aggressive mass split over sizes like ``current``."""
+    ``target``, the aggressive mass split over sizes like ``current``. Where he cannot raise (facing an all-in),
+    ``raise_to_call`` moves the aggressive mass to calling, as hands good enough to raise do;
+    otherwise it is spread over folding and calling alike."""
     labels = np.array([_LABEL[k] for k in kinds])
     t = np.asarray(target, float).copy()
     legal = np.array([(labels == g).any() for g in range(3)])
+    if raise_to_call and not legal[AGGRESSIVE] and legal[PASSIVE]:
+        t[PASSIVE] += t[AGGRESSIVE]
     t = np.where(legal, t, 0.0)
     if t.sum() <= 0:
         raise ValueError(f"no legal mass for target {target} at actions {kinds}")
@@ -259,6 +265,7 @@ def apply_locks(
     bounds: Bounds | None = None,
     relative: bool = False,
     sized_targets: SizedTargets | None = None,
+    raise_to_call: bool = False,
 ) -> LockReport:
     """Lock each node of ``nodes`` (from :func:`villain_nodes`) to its cell's read.
 
@@ -282,6 +289,7 @@ def apply_locks(
     ones; ``bounds`` are not used then.
     ``sized_targets``: the read at nodes that face a bet of known size (``VillainNode.facing``),
     used there instead of ``targets``.
+    ``raise_to_call``: facing an all-in, his raising share calls (see :func:`range_freqs`).
     """
     rep = LockReport()
     achieved: dict[tuple, list] = {}
@@ -316,7 +324,7 @@ def apply_locks(
             "/api/lock",
             {
                 "path": _steps(nd.path),
-                "mode": {"kind": mode, "freqs": range_freqs(nd.kinds, nd.current, target)},
+                "mode": {"kind": mode, "freqs": range_freqs(nd.kinds, nd.current, target, raise_to_call)},
                 # the "profile:" prefix makes GTOpen's trust dial (restricted Nash
                 # response) treat this lock as a read on the villain
                 "label": f"profile: apai {'/'.join(nd.cell)}",

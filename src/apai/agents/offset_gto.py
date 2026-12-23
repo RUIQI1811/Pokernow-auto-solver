@@ -73,7 +73,23 @@ def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -
                 tgt.counts[i] += x
 
 
-def _read_cell(cells, street, role, sit, min_chances):
+def _read_cell(cells, street, role, sit, min_chances, split_raises=False):
+    if split_raises and sit in ("facing_bet", "facing_raise"):
+        # a bet falls back to bets only and a raise to raises only: first this role over all
+        # streets, then (raises, which are rare) every role
+        c = cells.get((street, role, sit))
+        if c is not None and c.n >= min_chances:
+            return c
+        roles = [(role,)] + ([("aggressor", "caller", "limped")] if sit == "facing_raise" else [])
+        for group in roles:
+            pool = RoleCounts()
+            for st in ("flop", "turn", "river"):
+                for ro in group:
+                    for i, x in enumerate(cells.get((st, ro, sit), RoleCounts()).counts):
+                        pool.counts[i] += x
+            if pool.n >= min_chances:
+                return pool
+        return None
     for key in ((street, role, sit), _merged(street, role, sit)):
         c = cells.get(key)
         if c is not None and c.n >= min_chances:
@@ -81,7 +97,9 @@ def _read_cell(cells, street, role, sit, min_chances):
     return None
 
 
-def _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior, level=0.95):
+def _sized_estimate(
+    cells, street, role, sit, min_chances, strength, size_prior, level=0.95, split_raises=False
+):
     """Read of a size-split cell. Without ``size_prior``: the sized cell's own counts, with
     ``min_chances`` (else None). With it: start from the read over all sizes (as without size
     buckets) and move toward this size's own counts, the all-sizes read weighing as
@@ -95,19 +113,26 @@ def _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior,
                 _merged(street, role, sit), RoleCounts()
             )
             return estimate(own, base, prior_mean=prior, strength=size_prior, level=level)
-    c = _read_cell(cells, street, role, sit, min_chances)
+    c = _read_cell(cells, street, role, sit, min_chances, split_raises)
     return None if c is None else estimate(c, base, strength=strength, level=level)
 
 
 def targets_from_counts(
-    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0, size_prior: float = 0.0
+    cells: dict[tuple, RoleCounts],
+    min_chances: int = 20,
+    strength: float = 5.0,
+    size_prior: float = 0.0,
+    split_raises: bool = False,
 ) -> Targets:
     """Read per cell: the street's own cell if it has ``min_chances``, else the all-streets
     cell, else None (no read: the opponent stays at the solved strategy there).
-    ``size_prior``: for size-split cells, see :func:`_sized_estimate`."""
+    ``size_prior``: for size-split cells, see :func:`_sized_estimate`.
+    ``split_raises``: a cell facing a raise never falls back to hands that faced a bet."""
 
     def targets(street: str, role: str, sit: str):
-        e = _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior)
+        e = _sized_estimate(
+            cells, street, role, sit, min_chances, strength, size_prior, split_raises=split_raises
+        )
         return None if e is None else np.array(e.probs)
 
     return targets
@@ -146,6 +171,7 @@ class ReadTracker:
         by_size: bool = False,
         size_prior: float = 0.0,
         fold_curve: bool = False,
+        raise_reads: bool = False,
     ):
         """``first_read``: also refresh every ``first_read`` hands until ``refresh`` hands
         (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``.
@@ -155,7 +181,10 @@ class ReadTracker:
         sizes, which weighs as this many chances (0: no read until the size has its own).
         ``fold_curve``: facing a bet, his fold share follows the bet size along one curve fitted
         to all the bets he faced (:mod:`apai.modeling.fold_curve`); see :meth:`sized_targets`.
-        The sizes are always recorded, so the curve can be switched on later."""
+        The sizes are always recorded, so the curve can be switched on later.
+        ``raise_reads``: read his answers to raises apart from his answers to bets, in both the
+        plain read and the curve. Without it a street with few raises borrows from bets, and
+        he looks like he folds to raises two to three times as often as he does."""
         self.opponent = opponent
         self.refresh = refresh
         self.first_read = first_read
@@ -164,6 +193,7 @@ class ReadTracker:
         self.by_size = by_size
         self.size_prior = size_prior
         self.fold_curve = fold_curve
+        self.raise_reads = raise_reads
         self.hands = 0
         self.version = 0  # number of refreshes so far; 0 = no read yet
         self.read_hands = 0  # hands behind the current read
@@ -196,7 +226,9 @@ class ReadTracker:
     def targets(self) -> Targets | None:
         if not self._cells:
             return None
-        return targets_from_counts(self._cells, self.min_chances, self.strength, self.size_prior)
+        return targets_from_counts(
+            self._cells, self.min_chances, self.strength, self.size_prior, self.raise_reads
+        )
 
     def sized_targets(self) -> SizedTargets | None:
         """Read facing a bet of a given size: the fold share from the curve, the raise share as
@@ -206,7 +238,7 @@ class ReadTracker:
         if not self.fold_curve or flat is None:
             return None
         if self._curve is None:
-            self._curve = FoldCurve.fit(self._facing)
+            self._curve = FoldCurve.fit(self._facing, self.raise_reads)
         curve = self._curve
 
         def targets(street: str, role: str, sit: str, facing: float):
@@ -492,6 +524,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             bounds=bounds,
             relative=self.relative_reads,
             sized_targets=sized,
+            raise_to_call=getattr(self.tracker, "raise_reads", False),
         )
         self.stats["offset_gated_nodes"] += getattr(rep, "gated", 0)
         if rep.locked:
