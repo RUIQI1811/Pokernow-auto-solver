@@ -22,7 +22,8 @@ argument-hint: <要测的改动或参数，例如 "--pf-reads-aggr 0.6,0.7">
 ## 2. 在 Ruiqi 电脑上跑（先问）
 
 - **开跑前在线程里问 Ruiqi**，说清楚要跑什么、预计多久、会不会占 GPU（他可能在玩游戏）。
-- 单挑对战默认：6 个机器人 × `--decks 500` × 种子 `--seed 0` 和 `--seed 10`，
+- 单挑对战默认：6 个 `_v2` 机器人（`--opponents nit_v2,tag_v2,lag_v2,station_v2,maniac_v2,passive_v2`，
+  `compare_runs.py` 也要加同样的 `--opponents`；不用旧版）× `--decks 500` × 种子 `--seed 0` 和 `--seed 10`，
   加 `--hand-seeds --save-hands`，每个种子一个 `--tag`（例如 `XX-s0`、`XX-s10`），
   `--out-dir experiments\<实验名>`。6 人桌用 `scripts/ring_vs_bots.py`。
 - 用 PC 上的 worktree（先 `git fetch` + checkout 到 PR 的新提交），`.venv` 用 worktree 自己的。

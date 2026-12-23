@@ -298,28 +298,38 @@ cause or is luck (its interval includes 0). Most of it is tag (−65.8 ±47.2), 
 a smaller bet. Better prediction has failed to win before (size buckets, relative reads), so the fix needs
 its own match.
 
+## Old bots dropped (2026-12-24, NZ time)
+
+Ruiqi: do not count the old bots any more, they are flawed. They hardly fold to a bet of any size (station
+8% to four times the pot, `station_v2` 62%), and their preflop ranges stay those of a six-player
+table when heads-up. From here on every check in this file uses the six `_v2` bots only. The `_v2` bots are
+still rule bots, so a pass is not proof against people.
+
+* Step 2 (fold curve) on the `_v2` bots alone: −0.9 ±29.4, still not adopted.
+* The live reads settings (trust, early reads, preflop ranges) were all chosen on the old bots. A plain
+  GTO arm on the `_v2` bots (`GV`, same decks as `LV`) is queued and shows whether live still beats GTO there.
+
 ## Check for the raise fix (decided before running)
 
-* `R` = live settings + `--fold-curve --raise-reads`. Same deals and settings as step 2, seeds 0 and 10,
-  500 decks per bot, `--from-deck 25`.
-* First the six `_v2` bots against the finished LV-s0 / LV-s10 (= `L`). Only if the pooled paired
-  R − L is > 0 with a 95% lower bound ≥ −20 bb/100, the usual six against PFA-s0 / PFA-s10, which need a
-  lower bound ≥ −20. Adopt if both hold and nothing crashes.
+* `R` = live settings + `--fold-curve --raise-reads` against the finished LV-s0 / LV-s10 (= `L`): six `_v2`
+  bots, same deals and settings as step 2, seeds 0 and 10, 500 decks per bot, `--from-deck 25`.
+* Adopt if the pooled paired R − L is > 0 with a 95% lower bound ≥ −20 bb/100 and nothing crashes.
+  (A first version, never run, also asked for the usual six.)
 * Also report R − F and the group "raises where `L` does not".
 * Bias: the fix was found on these same deals and bots, so a narrow pass needs new seeds before it
   goes live.
-* With intervals near ±29, the mean on the `_v2` bots has to be about +9 or more to pass.
-* The run is on Ruiqi's PC and starts only when Ruiqi says so.
+* With intervals near ±29, the mean has to be about +9 or more to pass.
 
 ## Check for step 1 (decided before running)
 
-* The six bots each bet one fixed fraction of the pot (0.5 to 1.0), so the usual match says
-  little about odd sizes. Some of these are still past the 1.25 factor (station,
-  passive and maniac). It is run as a safety check: live settings + `--exact-size` against
-  live settings, same deals, 500 decks per bot, seeds 0 and 10, all hands.
-* The gain is tested against the same six bots with `--bot-bet-sizes 0.08,0.15,0.25,1.5,2`
-  (a random one of these for every postflop bet), both arms on the same deals.
-* Adopt if, on the odd-size bots, the pooled paired mean is > 0 with a 95% lower bound
-  ≥ -20 bb/100, the safety check's lower bound is ≥ -20 bb/100, and nothing crashes. Report
-  seconds per decision.
-* The run is on Ruiqi's PC and starts only when Ruiqi says so.
+Rewritten on 2026-12-24 (NZ time) for the `_v2` bots, before any of these runs. The old version ran the usual
+six bots; its runs (XO, LO, X1 in `experiments\fold-curve`) do not count, whether finished or not.
+
+* Main: live settings + `--exact-size` against live settings, six `_v2` bots with
+  `--bot-bet-sizes 0.08,0.15,0.25,1.5,2` (a random one of these for every postflop bet), same deals,
+  500 decks per bot, seeds 0 and 10, all hands (XV − OV).
+* Safety, only if the main check passes: the bots' own sizes (one fixed fraction each, 0.5 to 1.0),
+  live settings + `--exact-size` against LV (XN − LV), all hands.
+* Adopt if the main pooled paired mean is > 0 with a 95% lower bound ≥ -20 bb/100, the safety check's
+  lower bound is ≥ -20 bb/100, and nothing crashes. Report seconds per decision.
+* Runs after the raise fix, in the same tasks (`apai-raise-reads-s0` / `-s10`).
