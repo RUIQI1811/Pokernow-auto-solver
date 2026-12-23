@@ -15,6 +15,7 @@ from apai.solvers.multiway import (
     MultiwaySolve,
     SeatRead,
     _round_endings,
+    _split,
     build_tree,
     continuation_policy,
     fit_shares,
@@ -80,6 +81,15 @@ def test_round_endings_cover_the_one_bet_round_once():
         total += p
     assert total == pytest.approx(1.0)
     assert len(_round_endings(3)) == 13 and len(_round_endings(2)) == 5
+
+
+def test_split_shares_a_tied_pot():
+    # chances to beat / tie each opponent; with every other result the pot is lost
+    beat, tie = [0.5, 0.3, 0.2], [0.2, 0.4, 0.1]
+    assert _split(beat[:1], tie[:1]) == pytest.approx(0.5 + 0.2 / 2)
+    two = 0.5 * 0.3 + (0.5 * 0.4 + 0.2 * 0.3) / 2 + 0.2 * 0.4 / 3
+    assert _split(beat[:2], tie[:2]) == pytest.approx(two)
+    assert _split(beat, [*tie[:2], 0.0]) == pytest.approx(two * 0.2)  # the general sum
 
 
 @pytest.mark.parametrize("board", [["Qs", "8h", "3d"], ["Qs", "8h", "3d", "5c", "Jh"]])

@@ -185,4 +185,22 @@ out. At six seats the v2 bots play the same preflop, so the number of multiway p
 same; after the flop they need 1.3 to 1.7 times better odds to call. **The cloud matches above
 were played against the original bots**, so their result may not carry over.
 
+### Speed test, first try (2026-12-23, 13:15 PC time): failed, no match played
+
+| Street | seconds per solve | worst |
+| --- | --- | --- |
+| flop | 5.8, 5.7, 4.6, 3.7, 4.0 | **5.8** |
+| turn | 4.1, 3.3, 3.3, 3.5, 3.6 | 4.1 |
+| river | 2.9, 2.8, 2.8, 2.7, 2.7 | 2.9 |
+
+Two of 15 solves were over 5 s, so the task stopped as planned. Another project was training on the
+same PC at the time (about half of the CPU), which may have slowed it; not checked.
+
+The solver was then made faster without changing the method: hands are ranked by the evaluator's C
+function directly and the inner sums do less work. In the cloud, old against new, back to back:
+flop 6.3 s to 3.1 s, flop with reads 7.6 s to 4.2 s, river 2.9 s to 2.0 s. The flop and turn
+strategies are the same to five decimals. On the river 0.4-1.1% of the play differs, as much as from rounding
+alone (moving the range weights by one millionth changes 1.5%). The 5 s limit stays. **A second
+speed test on the PC needs Ruiqi's go.**
+
 If it passes, putting it live is a separate question to Ruiqi.

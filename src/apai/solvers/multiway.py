@@ -37,11 +37,18 @@ import itertools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
+from phevaluator import Card
 
-from apai.agents.hand_strength import FULL_DECK, evaluate_cards
+from apai.agents.hand_strength import FULL_DECK
 from apai.features.decisions import AGGRESSIVE, FOLD, PASSIVE
+
+try:  # the C function: a street ranks some 200,000 hands, and the wrapper takes most of that time
+    from phevaluator._pheval import evaluate_7cards
+except ImportError:
+    from phevaluator.evaluator import evaluate_7cards
 
 STYLES = ("normal", "fold", "call", "raise")
 BIAS = 5.0
@@ -216,6 +223,7 @@ def top_share(mass: np.ndarray, share: float) -> np.ndarray:
 _CHECK, _BET, _XFOLD, _XCALL, _FOLD, _CALL = range(6)
 
 
+@lru_cache
 def _round_endings(n: int) -> list[tuple[int, ...]]:
     """Every way a one-bet round between ``n`` players ends, as each player's part in it."""
     out = [(_CHECK,) * n]
@@ -256,6 +264,10 @@ class _LeafGroup:
 
 def _split(below: list[np.ndarray], tie: list[np.ndarray]) -> np.ndarray:
     """Share of the pot against opponents who are weaker (``below``) or equal (``tie``)."""
+    if len(below) == 1:
+        return below[0] + tie[0] / 2
+    if len(below) == 2:  # the general sum below, with fewer steps
+        return below[0] * (below[1] + tie[1] / 2) + tie[0] * (below[1] / 2 + tie[1] / 3)
     out = 0.0
     for tied in itertools.product((False, True), repeat=len(below)):
         term = 1.0 / (1 + sum(tied))
@@ -336,19 +348,27 @@ class MultiwaySolve:
                 m[i, cards[c[:2]]] = m[i, cards[c[2:]]] = 1
             self._has.append(m)
             self._cards.append(np.array([[cards[c[:2]], cards[c[2:]]] for c in cs]))
-        # same[i][j]: where player i's hands sit in player j's list (-1: not there)
+        # same[i][j]: hands both can hold, as (places in player i's list, places in player j's)
         self._same = [
-            [np.array([ij.get(frozenset((c[:2], c[2:])), -1) for c in ci]) for ij in self._index]
-            for ci in self.combos
+            [
+                (np.array([a for a, _ in both], np.int64), np.array([b for _, b in both], np.int64))
+                for index in self._index
+                for both in [[(a, index[h]) for h, a in mine.items() if h in index]]
+            ]
+            for mine in self._index
         ]
 
-    def _next_to(self, i: int, j: int, reach: np.ndarray, total: np.ndarray) -> np.ndarray:
-        """Player j's reach ([end, hand]) that shares no card with each hand of player i."""
-        by_card = reach @ self._has[j]
+    def _next_to(
+        self, i: int, j: int, reach: np.ndarray, by_card: np.ndarray, total: np.ndarray
+    ) -> np.ndarray:
+        """Player j's reach ([end, hand]) that shares no card with each hand of player i.
+        ``by_card``: his reach by card held."""
         c = self._cards[i]
+        out = total - by_card.take(c[:, 0], axis=1) - by_card.take(c[:, 1], axis=1)
         # the identical hand was subtracted once for each of its two cards
-        same = np.where(self._same[i][j] >= 0, reach[:, self._same[i][j]], 0)
-        return np.maximum(total - by_card[:, c[:, 0]] - by_card[:, c[:, 1]] + same, 0)
+        mine, his = self._same[i][j]
+        out[:, mine] += reach[:, his]
+        return np.maximum(out, 0, out=out)
 
     def _setup_runouts(self, limit: int, bins: int) -> None:
         stub = [c for c in FULL_DECK if c not in self.board]
@@ -365,16 +385,19 @@ class MultiwaySolve:
         # bin of every hand on every runout (-1: the runout uses one of its cards)
         self._bin = [np.full((len(outs), len(cs)), -1, np.int64) for cs in self.combos]
         self._strength = np.zeros((len(outs), bins), np.float32)
+        card = {c: Card.to_id(c) for c in FULL_DECK}
+        first, second = [card[c[:2]] for c in union], [card[c[2:]] for c in union]
         for r, out in enumerate(outs):
-            blocked = np.array([c[:2] in out or c[2:] in out for c in union])
-            full = (*self.board, *out)
+            full = [card[c] for c in (*self.board, *out)]
+            used = set(full)
             # evaluator: lower is better; negate so that higher is stronger
             rank = np.array(
                 [
-                    -1e9 if b else -evaluate_cards(c[:2], c[2:], *full)
-                    for c, b in zip(union, blocked, strict=True)
+                    -1e9 if a in used or b in used else -evaluate_7cards(a, b, *full)
+                    for a, b in zip(first, second, strict=True)
                 ]
             )
+            blocked = rank == -1e9
             m = np.where(blocked, 0, mass)
             values, inv = np.unique(rank, return_inverse=True)
             per = np.bincount(inv, weights=m, minlength=len(values))
@@ -549,7 +572,7 @@ class MultiwaySolve:
             free = (strategy[i] * mine).sum(axis=0)
             ev = free if i not in self._lock else (played[i] * mine).sum(axis=0)
             node_values[i] = [
-                ev if p == nd.player else np.sum([k[p] for k in kids], axis=0) for p in range(self.n)
+                ev if p == nd.player else sum((k[p] for k in kids[1:]), kids[0][p]) for p in range(self.n)
             ]
             reg = self.regret[i]
             # linear CFR: older regrets fade by t / (t + 1)
@@ -572,11 +595,11 @@ class MultiwaySolve:
         at_end = [np.stack([reach[i][p] for i in self._ends]) for p in range(n)]
         total = [np.maximum(r.sum(axis=1, keepdims=True), 1e-12) for r in at_end]
         # opponents' reach that is possible next to each of our hands
-        opp = [np.ones_like(at_end[i]) for i in range(n)]
-        for i in range(n):
-            for j in range(n):
-                if j != i:
-                    opp[i] = opp[i] * self._next_to(i, j, at_end[j], total[j])
+        by_card = [r @ has for r, has in zip(at_end, self._has, strict=True)]
+        opp = [
+            math.prod(self._next_to(i, j, at_end[j], by_card[j], total[j]) for j in range(n) if j != i)
+            for i in range(n)
+        ]
         out = [np.zeros_like(a) for a in at_end]
         for r, i in enumerate(self._ends):
             nd = self.nodes[i]
@@ -593,7 +616,7 @@ class MultiwaySolve:
             rr, hh = np.nonzero(b >= 0)
             m[hh, rr, b[rr, hh]] = 1
             onehot.append(m.reshape(b.shape[1], -1))
-            column.append(b)
+            column.append(np.where(b >= 0, b, self.n_bins))
             seen.append(np.maximum((b >= 0).sum(axis=0), 1).astype(np.float32))
         k = len(self.styles)
         for gi, (g, regrets) in enumerate(zip(self._groups, self._leaf_regret, strict=True)):
@@ -608,15 +631,16 @@ class MultiwaySolve:
                     mass = (hands @ onehot[p]).reshape(len(rows), self.batch, self.n_bins).sum(axis=1)
                     policy[p], weight[p] = self._with_read(gi, p, mass, style[p])
                 share = hands[:, None, :] * weight[p]
-                h = (share @ onehot[p]).reshape(len(rows), -1, self.batch, self.n_bins)
-                hist[p] = np.einsum("lskb,lkrb->lsrb", policy[p], h / self._miss, optimize=True)
+                # flattened: numpy multiplies two plain matrices much faster than a stack of them
+                h = share.reshape(-1, share.shape[2]) @ onehot[p]
+                h = h.reshape(len(rows), -1, self.batch, self.n_bins)
+                hist[p] = np.einsum("lskb,lkrb->lsrb", policy[p], h / self._miss)
+            cum = {p: np.cumsum(h, axis=-1) - h for p, h in hist.items()}
             for p in g.players:
-                v = self._leaf_values(g, hist, p)  # [leaf, part, runout, bin]
-                by_style = np.einsum("lskb,lsrb->lkrb", policy[p], v, optimize=True)
+                v = self._leaf_values(g, hist, cum, p)  # [leaf, part, runout, bin]
+                by_style = np.einsum("lskb,lsrb->lkrb", policy[p], v)
                 # back from bins to hands; a hand the runout blocks gets nothing from it
-                val = np.zeros((len(rows), by_style.shape[1], len(self.weights[p])), np.float32)
-                for r, col in enumerate(column[p]):
-                    val += by_style[:, :, r, :][:, :, col] * (col >= 0)
+                val = self._to_hands(by_style, column[p])
                 val /= seen[p]  # [leaf, style, hand]
                 out[p][rows] = (weight[p] * val).sum(axis=1)
                 ev = (style[p] * val[:, :k]).sum(axis=1)
@@ -626,9 +650,22 @@ class MultiwaySolve:
                 np.maximum(reg + (val[:, :k] - ev[:, None, :]) * beside, 0, out=reg)
         return [o * m for o, m in zip(out, opp, strict=True)]
 
-    def _leaf_values(self, g: _LeafGroup, hist: dict[int, np.ndarray], me: int) -> np.ndarray:
-        """Our payoff per part we play and strength bin, over the opponents' hands."""
-        cum = {j: np.cumsum(h, axis=-1) - h for j, h in hist.items() if j != me}
+    def _to_hands(self, by_bin: np.ndarray, column: np.ndarray) -> np.ndarray:
+        """[leaf, style, hand] sum over the runouts of ``by_bin`` ([leaf, style, runout, bin]) at
+        each hand's bin (``column``: [runout, hand], ``n_bins`` where the runout blocks it)."""
+        leaves, styles = by_bin.shape[:2]
+        table = np.zeros((self.batch, self.n_bins + 1, leaves * styles), np.float32)
+        table[:, :-1] = by_bin.reshape(-1, self.batch, self.n_bins).transpose(1, 2, 0)
+        out = table[0].take(column[0], axis=0)
+        for r in range(1, self.batch):
+            out += table[r].take(column[r], axis=0)
+        return out.T.reshape(leaves, styles, -1)
+
+    def _leaf_values(
+        self, g: _LeafGroup, hist: dict[int, np.ndarray], cum: dict[int, np.ndarray], me: int
+    ) -> np.ndarray:
+        """Our payoff per part we play and strength bin, over the opponents' hands. ``cum``: their
+        mass below each bin."""
         mass = {j: h.sum(axis=-1, keepdims=True) for j, h in hist.items() if j != me}
         seat = g.players.index(me)
         v = np.zeros_like(hist[me])
