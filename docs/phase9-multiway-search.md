@@ -174,7 +174,8 @@ One scheduled task, `apai-multiway`, that waits until both running phase-8 tests
    solve on the GPU (at most 20 minutes): if it takes ≤ 3 s it could replace ours there later.
 2. **Match** against the live version, both arms at the same time, 500 decks per lineup (mixed,
    soft, hard), seed 0, `--save-hands`: L6 = `--hero offset`, M6 = `--hero offset
-   --multiway-search`. **Opponents: the v2 bots** (`tag_v2` and so on, same lineups). Compared with `compare_ring.py L6.json M6.json` over all decks. Usual rule:
+   --multiway-search`. **Opponents: the v2 bots** (`tag_v2` and so on, same lineups; now the
+   default of `ring_vs_bots.py`). Compared with `compare_ring.py L6.json M6.json` over all decks. Usual rule:
    pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no crash. Also
    reported: per lineup, slowest decision, share of decisions over 10 s, fallbacks.
 
