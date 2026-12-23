@@ -23,9 +23,19 @@ import numpy as np
 import torch
 from value_net import HAND_ID, TEST_FLOPS
 
-from apai.solvers.gtopen import GTOpenServer
-from apai.solvers.postflop import FLOP_TREE, StreetSolve
+from apai.solvers.gtopen import GTOpenServer, StreetSizes
+from apai.solvers.postflop import FLOP_TREE, StreetSolve, TreeShape
 from apai.solvers.value_net import COMBOS, COMPAT, SUITS, FlopBoard, FlopNetSolve, N, format_range, load_net
+
+# FLOP_TREE as the network learned it. GTOpen lets the out-of-position player lead into the last
+# street's bettor only at sizes listed as "donk"; FLOP_TREE has none. A turn solved on its own (the
+# training data, and what live does on every turn) knows no earlier bettor, so there he may lead.
+_FLOP, _TURN, _RIVER = FLOP_TREE.sizes
+CHECK_TREE = TreeShape(
+    sizes=[_FLOP, StreetSizes(_TURN.bet, _TURN.raise_, donk=_TURN.bet), _RIVER],
+    max_raises=FLOP_TREE.max_raises,
+    add_allin=FLOP_TREE.add_allin,
+)
 
 Strategy = dict[tuple[int, ...], dict[str, list[float]]]  # path -> combo -> action shares
 
@@ -134,7 +144,7 @@ def main() -> None:
             text = [format_range(r) for r in line["ranges"]]
             t = time.time()
             few = args.few or args.iterations
-            ref = StreetSolve.solve(client, cards, *text, pot, stack, FLOP_TREE, few, 0.01)
+            ref = StreetSolve.solve(client, cards, *text, pot, stack, CHECK_TREE, few, 0.01)
             for p, (who, n) in acts.items():
                 node = ref.node(steps(p))
                 assert (node["player"], len(node["actions"])) == (who, n), "the two trees differ"

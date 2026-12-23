@@ -192,11 +192,13 @@ class TurnNet(nn.Module):
     and the stack-to-pot ratio. The hand functions are computed once per board; an evaluation
     is then two matrix products and a small MLP, which is what makes the solver fast."""
 
-    def __init__(self, k: int = 128, width: int = 512, depth: int = 3):
+    def __init__(self, k: int = 128, width: int = 512, depth: int = 3, mix: int = 0):
+        """``mix`` > 0 adds a small network per hand on top of the sums: ``mix`` numbers that depend
+        on the hand, its equity and the public state together."""
         super().__init__()
-        self.config = {"k": k, "width": width, "depth": depth}
+        self.config = {"k": k, "width": width, "depth": depth, "mix": mix}
         self.hand = nn.Sequential(
-            nn.Linear(FEATURES, 192), nn.GELU(), nn.Linear(192, 192), nn.GELU(), nn.Linear(192, 2 * k)
+            nn.Linear(FEATURES, 192), nn.GELU(), nn.Linear(192, 192), nn.GELU(), nn.Linear(192, 2 * k + mix)
         )
         layers: list[nn.Module] = []
         size = 2 * (k + EQ_BASIS) + 2 + 3
@@ -204,11 +206,14 @@ class TurnNet(nn.Module):
             layers += [nn.Linear(size, width), nn.LayerNorm(width), nn.GELU()]
             size = width
         self.body = nn.Sequential(*layers)
-        self.out = nn.Linear(width, 2 * (k + EQ_BASIS))
+        self.out = nn.Linear(width, 2 * (k + EQ_BASIS + 2 * mix))
         with torch.no_grad():
             self.out.weight *= 0.05
             self.out.bias *= 0
-        self.k = k
+        self.k, self.mix = k, mix
+        if mix:
+            self.eq_table = nn.Parameter(torch.randn(EQ_BASIS, mix) * 0.3)
+            self.per_hand = nn.Sequential(nn.GELU(), nn.Linear(mix, mix), nn.GELU(), nn.Linear(mix, 1))
 
     def embed(self, features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """(what a hand adds to its range's summary, the hand functions of the correction)."""
@@ -226,7 +231,21 @@ class TurnNet(nn.Module):
         texture: torch.Tensor,  # [..., 3] the board features
     ) -> torch.Tensor:
         x = torch.cat([pooled.flatten(-2), self.state(spr), texture], -1)
-        return self.out(self.body(x)).unflatten(-1, (2, self.k + EQ_BASIS))
+        return self.out(self.body(x)).unflatten(-1, (2, -1))
+
+    def correction(self, func: torch.Tensor, c: torch.Tensor, cells) -> torch.Tensor:
+        """What to add to the checked-down equity. ``func``: [batch, hand, functions] from
+        :meth:`embed`, ``c``: [batch, ..., 2, weights] from :meth:`head`; -> [batch, ..., 2, hand]."""
+        k, shape = self.k, cells[0].shape
+        fix = (c[..., :k].flatten(1, -2) @ func[..., :k].transpose(1, 2)).view(shape)
+        fix = fix + eq_curve(c[..., k : k + EQ_BASIS], cells)
+        if self.mix:
+            lo, up = cells
+            gate, shift = c[..., None, k + EQ_BASIS :].chunk(2, -1)
+            at_eq = torch.lerp(self.eq_table[lo], self.eq_table[lo + 1], up[..., None])
+            own = func[..., k:].view(shape[0], *[1] * (len(shape) - 2), shape[-1], self.mix)
+            fix = fix + self.per_hand((1 + gate) * (own + at_eq) + shift).squeeze(-1)
+        return fix
 
     def forward(
         self,
@@ -238,8 +257,8 @@ class TurnNet(nn.Module):
         pool, func = self.embed(features)
         cells = eq_cells(eq)
         pooled = torch.cat([weight @ pool, eq_histogram(weight, cells)], -1)
-        w = self.head(pooled, spr, features[:, :, HIST + 7 :].amax(1))
-        return eq + w[..., : self.k] @ func.transpose(1, 2) + eq_curve(w[..., self.k :], cells)
+        c = self.head(pooled, spr, features[:, :, HIST + 7 :].amax(1))
+        return eq + self.correction(func, c, cells)
 
 
 def zero_sum(value: torch.Tensor, mass: torch.Tensor) -> torch.Tensor:
@@ -373,7 +392,11 @@ class FlopNetSolve:
         bets: list[float],
         raises: list[float],
         max_raises: int = 1,
+        bonus: dict[tuple[int, int], float] | None = None,
     ) -> None:
+        """``bonus``: chips a player gets for taking an action, (node, action) -> chips. Bends the
+        play into lines an equilibrium hardly takes, to make training ranges for them."""
+        self.bonus = bonus or {}
         self.b, self.net, self.pot, self.stack = board, net, pot, stack
         self.nodes = flop_tree(pot, stack, bets, raises, max_raises)
         dev = board.device
@@ -418,10 +441,7 @@ class FlopNetSolve:
             c = self.net.head(
                 pooled, self.spr.expand(n_turn, -1), self.texture[:, None].expand(-1, n_leaf, -1)
             )
-            k = self.net.k
-            fix = (c[..., :k].flatten(1, 2) @ self.func.transpose(1, 2)).view_as(r)
-            fix = fix + eq_curve(c[..., k:], cells)
-            value = zero_sum(eq + fix, r * mass)
+            value = zero_sum(eq + self.net.correction(self.func, c, cells), r * mass)
         chips = value * self.leaf_pot[None, :, None, None] - self.leaf_put[None, :, None, None]
         return (chips * mass).sum(0) * self.p_turn
 
@@ -457,6 +477,10 @@ class FlopNetSolve:
                 value[i] = mass * gain[:, None]
             elif n.kind == "action":
                 v = torch.stack([value[c] for c in n.children])  # [action, 2, hand]
+                for act in range(len(n.children)):
+                    if (i, act) in self.bonus:
+                        against = reach[i][1 - n.player] @ self.b.compat
+                        v[act, n.player] += self.bonus[i, act] * against
                 out = v.sum(0)
                 out[n.player] = (v[:, n.player] * sigma[i]).sum(0)
                 value[i] = out

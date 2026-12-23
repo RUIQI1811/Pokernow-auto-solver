@@ -115,6 +115,23 @@ Each doubling removes about 12%. If that went on, halving the error would take r
 data (40-60 hours at this speed on the cloud cores). A better network or more weight on raised
 pots may be cheaper; neither was tried.
 
+## Second round (2026-12-23/24)
+
+**The first check above was wrong, and against the network.** After a flop bet or raise that is
+called, GTOpen lets the out-of-position caller lead the turn only at sizes listed as "donk", and `FLOP_TREE`
+lists none. The training turns are solved on their own, where he may lead. So the reference and
+the network played different games on two of the five ways the flop can end. On 5c4h2d the network was 11.6% of the
+pot off after bet, raise, call; with leads allowed in the reference (`CHECK_TREE`) it is 3.1%.
+Leads allowed is also what live does: it solves every turn on its own.
+
+### Rule for a second network, written before its test
+
+Second network: a small extra network per hand (`--mix 32`) and 1,800 more turns, from flop solves in which
+one line is made attractive (`gen --bend`), mostly raised pots. Its held-out error on turns from flop solves is 2.6%
+against 2.8%, but on the CPU it takes 17 s per 100 iterations against 5 s. Both are tested on four
+flops nobody has looked at (6h5s3d, QcTc9d, 7c6c2c, KcQd9s). It replaces the first one only if
+its mean cost is at least 0.05% of the pot lower.
+
 ## What it means
 
 * For heads-up it is not worth going on: the PC already plays a hand in 1.3-1.9 s including the

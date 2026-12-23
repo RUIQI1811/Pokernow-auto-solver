@@ -36,6 +36,8 @@ from apai.solvers.value_net import (
 
 # never trained on, in any suits: the flops of the final check
 TEST_FLOPS = ["Kh7d2c", "AsQd4c", "9h8h6c", "7s7d3c", "5c4h2d", "Td8d6d", "KsJs5h", "Ad9s9c"]
+# the same for the second network, chosen after the first check
+TEST_FLOPS_2 = ["6h5s3d", "Js8s4c", "QcTc9d", "8d8h4s", "AhKd5h", "7c6c2c", "Th6d4s", "KcQd9s"]
 LINES = [(1, 0), (2, 1), (2, 2, 1), (1, 1, 1)]  # 4-bet pots: an all-in on the flop, not covered
 LINE_ODDS = [0.25, 0.4, 0.22, 0.13]
 CLASS = np.array([class_index(c[:2], c[2:]) for c in COMBOS])
@@ -59,7 +61,7 @@ _PERMS = [
     for d in range(4)
     if len({a, b, c, d}) == 4
 ]
-_TEST = {flop_key(tuple(CARDS.index(f[i : i + 2]) for i in (0, 2, 4))) for f in TEST_FLOPS}
+_TEST = {flop_key(tuple(CARDS.index(f[i : i + 2]) for i in (0, 2, 4))) for f in TEST_FLOPS + TEST_FLOPS_2}
 
 
 def random_flop(rng) -> list[int]:
@@ -207,7 +209,7 @@ def cmd_gen(args) -> None:
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(args.seed)
     end = time.time() + args.minutes * 60
-    source = policy_spots(rng, args.net) if args.net else None
+    source = policy_spots(rng, args.net, args.bend) if args.net else None
     rows, k = [], 0
     with GTOpenServer(threads=1) as client:
         cache = out / "preflop.pkl"
@@ -234,8 +236,11 @@ def cmd_gen(args) -> None:
                 rows, k = [], k + 1
 
 
-def policy_spots(rng, net_path: str, per_flop: int = 72):
-    """Turns reached in flop solves with the current network, at a random moment of the solve."""
+def policy_spots(rng, net_path: str, bend: float, per_flop: int = 48):
+    """Turns reached in flop solves with the current network, at a random moment of the solve.
+    ``bend``: share of the solves in which one line of play is made attractive (a bonus for its
+    actions), so that lines an equilibrium rarely takes come up with the ranges they would have.
+    These solves take most of their turns from raised pots, where errors cost most."""
     import torch
 
     from apai.solvers.value_net import FlopBoard, FlopNetSolve, load_net
@@ -248,15 +253,24 @@ def policy_spots(rng, net_path: str, per_flop: int = 72):
         flop = random_flop(rng)
         board = FlopBoard([CARDS[c] for c in flop])
         sizes = FLOP_TREE.sizes[0]
-        for _ in range(3):
+        for _ in range(4):
             line = lines[LINES[rng.choice(len(LINES), p=LINE_ODDS)]]
             start = [perturb_preflop(rng, r) for r in line["ranges"]]
             base = [np.maximum(a, r) > 0.004 for a, r in zip(start, line["ranges"], strict=True)]
             s = FlopNetSolve(board, tuple(start), line["pot"], line["stack"], net, sizes.bet, sizes.raise_)
+            odds = np.ones(len(s.leaves))
+            if rng.random() < bend:
+                raised = s.leaf_put.numpy() > sizes.bet[0] / 100 * line["pot"] + 1e-6
+                odds = np.where(raised, 4.0, 1.0)
+                goal = s.leaves[rng.choice(len(s.leaves), p=odds / odds.sum())]
+                s.bonus = {
+                    (i, a): float(rng.uniform(-0.05, 0.35)) * line["pot"] for i, a in line_to(s.nodes, goal)
+                }
+            odds = odds / odds.sum()
             for steps in (int(rng.integers(1, 12)), int(rng.integers(10, 60))):
                 s.run(steps)
-                for _ in range(per_flop // 6):
-                    leaf, t = int(rng.integers(len(s.leaves))), int(rng.integers(len(board.turns)))
+                for _ in range(per_flop // 8):
+                    leaf, t = int(rng.choice(len(s.leaves), p=odds)), int(rng.integers(len(board.turns)))
                     full = np.zeros((2, N), np.float32)
                     full[:, board.live] = s.last_reach[t, leaf].numpy()
                     queue.append(
@@ -278,6 +292,14 @@ def policy_spots(rng, net_path: str, per_flop: int = 72):
     return draw
 
 
+def line_to(nodes, goal: int) -> list[tuple[int, int]]:
+    """The (decision, action) steps from the root to node ``goal``."""
+    for i, n in enumerate(nodes):
+        if goal in n.children:
+            return [*line_to(nodes, i), (i, n.children.index(goal))]
+    return []
+
+
 def stack_left(s, leaf: int) -> float:
     return float(s.stack - s.leaf_put[leaf])
 
@@ -295,6 +317,12 @@ def cmd_train(args) -> None:
     data = {
         k: np.concatenate([p[k] for p in parts]) for k in ("weight", "ev", "eq", "features", "spr", "board")
     }
+    clean = [
+        i
+        for i, b in enumerate(data["board"])
+        if all(flop_key(tuple(np.delete(b, k))) not in _TEST for k in range(4))
+    ]
+    data = {k: v[clean] for k, v in data.items()}
     n = len(data["spr"])
     order = np.random.default_rng(1).permutation(n)
     held, order = order[: args.held], order[args.held :]
@@ -302,7 +330,7 @@ def cmd_train(args) -> None:
         order = order[: args.limit]
     print(f"{n} turns, {len(order)} to train on", flush=True)
     compat = torch.from_numpy(COMPAT)
-    net = load_net(args.start).train() if args.start else TurnNet()
+    net = load_net(args.start).train() if args.start else TurnNet(k=args.k, width=args.width, mix=args.mix)
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-3)
     steps = args.epochs * len(order) // args.batch
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=steps + 1, pct_start=0.05)
@@ -375,6 +403,7 @@ def main() -> None:
     g.add_argument("--iterations", type=int, default=60)
     g.add_argument("--target", type=float, default=0.5, help="stop at this exploitability, percent of pot")
     g.add_argument("--net", help="take the ranges from flop solves with this network")
+    g.add_argument("--bend", type=float, default=0.7, help="share of those solves with a line favoured")
     g.set_defaults(run=cmd_gen)
     t = sub.add_parser("train")
     t.add_argument("data", nargs="+")
@@ -385,6 +414,9 @@ def main() -> None:
     t.add_argument("--lr", type=float, default=1.5e-3)
     t.add_argument("--held", type=int, default=500)
     t.add_argument("--limit", type=int, default=0)
+    t.add_argument("--k", type=int, default=128)
+    t.add_argument("--width", type=int, default=512)
+    t.add_argument("--mix", type=int, default=0, help="size of the per-hand network, 0: none")
     t.add_argument("--threads", type=int, default=4)
     t.set_defaults(run=cmd_train)
     args = ap.parse_args()
