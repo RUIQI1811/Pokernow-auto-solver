@@ -50,12 +50,17 @@ What we read in its source: `sharingan-serve` opens one outgoing connection only
 
 ```bash
 scripts/build_sharingan.sh && export SHARINGAN_DIR=../poker-sharingan
-# card buckets, 0.28 GB: 2 minutes on 4 cores
-(cd $SHARINGAN_DIR && target/release/build_buckets data/buckets-200 200 200 200 200000)
-# a strategy file from huggingface.co/markokraemer/sharingan-1 (join the parts, check the sha256)
+# from huggingface.co/markokraemer/sharingan-1 (large files come from us.aws.cdn.hf.co):
+#   buckets-200.tar                -> $SHARINGAN_DIR/data/buckets-200/
+#   B-local-2e10.plcp.part-00, -01 -> cat into B-local-2e10.plcp
+# and check SHA256SUMS.models / SHA256SUMS.parts
 python scripts/ring_vs_bots.py --hero tag --lineups "s5=sharingan,sharingan,sharingan,sharingan,sharingan" \
   --sharingan-blueprint B-local-2e10.plcp --sharingan-sizing local --decks 500 --tag TAG-S5
 ```
+
+Use the published bucket tables. Upstream says `build_buckets` rebuilds the same ones; ours
+(4 cores) came out different in all three streets, and a strategy file read with other buckets
+looks up the wrong hands without an error.
 
 ## Plumbing check (2026-12-23, cloud)
 
