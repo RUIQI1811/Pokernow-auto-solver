@@ -1,8 +1,8 @@
 # Phase 9: multiway flops, solved the way Pluribus did
 
 Ruiqi asked on 2026-12-22 what Libratus and Pluribus offer us, and chose "plan and prototype
-first" for multiway pots. **Default off; the live server cannot switch it on yet. No match
-result: nothing here says it wins more than the rule.**
+first" for multiway pots. **Default off; the live server cannot switch it on. In a small cloud match
+against the rule bots it lost to the rule it would replace (see Checks), so it is not adopted.**
 
 ## Today
 
@@ -14,7 +14,7 @@ flops are 3-way and 1-3% have four or more players (docs/phase7-six-max.md).
 ## What Pluribus did, and what we take
 
 Sources: depth-limited solving paper ([arXiv 1805.08195](https://arxiv.org/abs/1805.08195),
-read in full except the appendices) and the
+method and experiment sections read) and the
 [Pluribus supplement](https://noambrown.com/papers/19-Science-Superhuman_Supp.pdf) (read
 through a web summary only: the site is blocked from the cloud container).
 
@@ -44,53 +44,87 @@ enough to replace our solve there, which would also be closer to Pluribus.
   players are left at the start of a street, the usual heads-up solves (with the read on that
   opponent) take over. The old rule answers where the search has nothing: 4+ players, a second
   raise, a player already all-in. Counters `mw_*`.
-* `scripts/ring_vs_bots.py --multiway-search` (match flag),
-  `scripts/probe_multiway_search.py` (speed, and distance from GTOpen's full 3-way solve).
+* Everybody is assumed to act at random 5% of the time, so answers to bets the solution never
+  makes are trained too; actions below 15% of the mix are not played.
+* `scripts/ring_vs_bots.py --multiway-search` (match flag), `scripts/multiway_ab.py` (cheap
+  paired check on multiway hands only), `scripts/probe_multiway_search.py` (speed, and distance
+  from GTOpen's full 3-way solve).
 
 Known gaps: everyone is given the shortest stack (no side pots); reads are **not** used while
 three players are in; preflop is unchanged.
 
-## Checks in the cloud (CPU)
+## Checks in the cloud (CPU, 2026-12-22/23)
 
 **Does the solver solve the right game?** River, same tree in both (148 nodes), GTOpen to a
-0.19% gap. With 1000 iterations the action frequencies at the six decisions checked are within
-7 points of GTOpen's (within 3 on the last five), hand by hand 9% of the play differs, mostly
-hands that are indifferent. At the default 200 iterations 13% differs.
+0.19% gap. At the six decisions compared, 1000 iterations differ from GTOpen in 8% of the play,
+200 iterations (default) in 11%, much of it hands close to indifferent. Overall action
+frequencies are within 7 points at the first decision and 4 points at the others (1000
+iterations).
 
-**How good is stopping at the end of the street?** Turn Qs8h3d5c, ranges of three typical
-callers, GTOpen solved to the river (gap 0.52%, 343 s on 3 CPU threads; ours takes about 8 s).
-Share of the play that differs, average of six decisions, 800 iterations, 2 seeds:
+**How good is stopping at the end of the street?** Two turns (Qs8h3d5c, Kh7h6d2c), typical
+ranges of three callers, GTOpen solved to the river (gaps 0.5% and 0.8%; 343 s on 3 CPU
+threads for the first). Share of the play that differs, mean of six decisions, 800 iterations,
+2 seeds each:
 
-@@TURN@@
+| Rest of the hand | Qs8h3d5c | Kh7h6d2c |
+| --- | --- | --- |
+| four styles (Pluribus) | 17.1% | 15.3% |
+| baseline only | 18.7% | 17.9% |
+| checked down | 17.5% | 15.6% |
 
-The street's overall frequencies come out close (first player checks 76% in the full solve,
-74% in ours; after two checks the last player checks 61% / 56%). The rule is far off where it
-bets (26-44% differs, against 12-21% for the search at 300 iterations) but not where it faces a
-bet (10-23% against 15-27%): there the search is no closer than the rule.
-**The four styles did not measurably help on these spots** compared with simply checking
-the hand down. They stay because they are the point of the method against players who adapt,
-but this is not evidence for them.
+* Overall frequencies come out close: on Qs8h3d5c the first player checks 74% (full solve 76%),
+  the last player after two checks 57% (61%).
+* The four styles come a little closer than a single baseline, but simply checking the hand
+  down does as well. So
+  the stand-in baseline adds little; a better one is the likely way to improve the values.
+* The old rule, same measure on Qs8h3d5c: 26-44% where it may bet (search 13-24%), 10-23% where
+  it faces a bet (search 14-26%). The search is closer to equilibrium when betting, not when
+  answering a bet.
 
-**Speed.** One solve at 200 iterations: @@SPEED@@
-Four players take about four times as long as three, hence the rule there. The PC is not
-measured yet.
+**Speed.** 200 iterations on one cloud core, wide ranges (limped into, up to 1100 combos):
+flop 5-7 s, turn about 5 s, river about 3 s. More numpy threads do not help. Four players take
+about four times as long as three, hence the rule there. **Not measured on the PC.**
 
-**Small match, rule against search** (no reads in either arm, 4-handed 100bb, same cards and
-same random numbers; only hands where the rule made a multiway decision are replayed):
+**Small match, rule against search** (`scripts/multiway_ab.py`: no reads in either arm, 4-handed
+100bb, same cards and random numbers, only hands with a multiway decision, 150 iterations;
+`ring4-100bb` solved in the cloud to a 0.023 bb gap):
 
-@@AB@@
+| Table | multiway hands | search − rule, bb per multiway hand |
+| --- | --- | --- |
+| station, passive, LAG, seed 100 | 110 | −8.3 ± 6.5 |
+| station, passive, LAG, seed 200 | 97 | −7.4 ± 9.9 |
+| TAG, station, maniac, seed 100 | 134 | −1.8 ± 6.9 |
+| TAG, station, maniac, seed 200 | 130 | +0.7 ± 6.2 |
+| all | 471 | **−3.8 ± 3.6** |
+
+**The search loses to the rule against these bots.** An earlier run (396 hands, other seeds)
+lost by 4.8 ± 3.7; it exposed two faults, both fixed before the run above: the answer to a bet
+that nobody makes in the solution was never trained (it folded a set to a jam), and leftover
+noise actions were played.
+
+Where it goes, by the first action that differs: betting a smaller size than the rule (−929 bb
+over 24 hands), raising where the rule calls (−686 over 14), checking where the rule bets
+(−585 over 23); betting where the rule checks gains 402 over 28. The likely reason, not
+proven: these bots call far too much, the rule simply bets big for value and never bluffs, and
+the search plays as if they folded correctly. It is the same lesson as the heads-up tests.
+This says little about people, who do fold.
+
+## Decision
+
+Keep the rule live. No match on the PC with this version: the cloud result already points the
+wrong way.
 
 ## Next steps (each needs its own go)
 
-1. **Speed on the PC** (about 10 minutes, after the two tests now queued there):
+1. **Reads in multiway pots** (cloud, no PC time). A read fits the method: lock a known
+   opponent's decisions on the street to his read, as heads-up, and let him play on in the style
+   his read says (a calling station mostly in the call style). Then repeat `multiway_ab.py` with
+   reads in the search arm on fresh seeds. Go on only if search − rule is above zero there.
+2. **Speed on the PC** (about 10 minutes, after the two tests now queued there):
    `python scripts/probe_multiway_search.py --preflop ring6-100bb --boards 5`. Limit: our solve
    ≤ 5 s on wide flops, so a decision stays inside the 10 s rule. If GTOpen's GPU 3-way turn
-   and river take ≤ 3 s, use them for those streets.
-2. **Reads in multiway pots.** A read fits the method naturally: instead of choosing freely
-   among the four styles, a known calling station plays on mostly in the call style, and his
-   decisions on the street are locked to his read, as heads-up. The rule beats the bots partly
-   because it never folds to maniacs and never bluffs stations; plain search gives that up.
-3. **Match on the PC** against the live version (R6 settings), written down before it runs:
-   lineups mixed / soft / hard, 500 decks, seed 0, `--save-hands`, arms
-   `--hero offset` and `--hero offset --multiway-search`. Usual rule: pooled paired mean > 0,
-   95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no crash. Only then the live server.
+   and river take ≤ 3 s, use them there: they solve to the end, as Pluribus did.
+3. **Match on the PC** against the live version (R6 settings): lineups mixed / soft / hard, 500
+   decks, seed 0, `--save-hands`, arms `--hero offset` and `--hero offset --multiway-search`.
+   Usual rule: pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, mean decision ≤ 10 s, no
+   crash. Only then the live server.
