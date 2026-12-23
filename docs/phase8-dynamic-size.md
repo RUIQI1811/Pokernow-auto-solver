@@ -77,7 +77,8 @@ Rivers where the solver never leads for that size are left out, so the last rows
 ## Plan
 
 1. **Opponent's real size in the tree** (`--exact-size`, coded, default off). See below.
-2. **Folds that grow with the bet size** (`--fold-curve`, coded, default off). See below.
+2. **Folds that grow with the bet size** (`--fold-curve`, coded, default off). Match played
+   2026-12-23: not adopted. See below.
 3. **Free sizes for our own bets**, river first: a few sizes, keep the best EV under the
    fitted curve, never far below a size we have data near. Only after step 2 has passed its match.
 4. **When Brown's bot is released:** check license, hardware and stack depth, then use it as a
@@ -176,6 +177,54 @@ on its street, and real sizes are added from then on.
 * Bias to keep in mind: the bots' folds follow pot odds by construction, which suits this curve.
   Real players may not, so a pass here is not proof against people.
 * Runs before step 1's match, so each change is judged alone.
+
+## Result for step 2 (2026-12-23)
+
+Run on Ruiqi's PC from f4c7fce, `F` minus `L`, paired by deck, `--from-deck 25`, seeds 0 and 10.
+
+| set | F − L, bb/100 | bootstrap 95% | seed 0 | seed 10 | rule | met? |
+|---|---|---|---|---|---|---|
+| six `_v2` bots | **−0.9 ±29.4** | −30.2 to +28.6 | +4.7 ±40.6 | −6.4 ±42.5 | mean > 0, lower bound ≥ −20 | no |
+| usual six | **−16.8 ±22.1** | −38.9 to +5.7 | −23.7 ±32.9 | −9.9 ±29.4 | lower bound ≥ −20 | no |
+
+| bot | `_v2` bots | usual bots |
+|---|---|---|
+| nit | −3.7 ±31.3 | −29.6 ±38.7 |
+| tag | −30.7 ±61.4 | −65.8 ±47.2 |
+| lag | −50.6 ±71.7 | −0.8 ±55.7 |
+| station | +37.6 ±87.2 | −4.8 ±50.1 |
+| maniac | −40.7 ±102.6 | −8.7 ±83.4 |
+| passive | +82.9 ±55.4 | +8.8 ±35.5 |
+
+Only passive_v2 (better) and tag (worse) are outside their own interval, out of twelve.
+
+**What changed in play.** Hands with a postflop bet of 50 bb or more: 1703 → 792 against the `_v2`
+bots, 1292 → 898 against the usual six. First bets by the agent on a street, same hands as above:
+
+| size (pot) | `_v2`: L, folded to | `_v2`: F, folded to | usual: L, folded to | usual: F, folded to |
+|---|---|---|---|---|
+| under 0.4 | 1500, 5% | 1513, 5% | 441, 0% | 437, 0% |
+| 0.6 to 0.9 | 681, 38% | 1806, 44% | 234, 13% | 422, 14% |
+| 0.9 to 1.6 | 188, 45% | 490, 41% | 137, 21% | 450, 32% |
+| over 1.6 | 2192, 67% | 1500, 56% | 1881, 30% | 1670, 25% |
+
+(The usual-bot counts were taken with the last 181 hands of F1-s0 against passive still to play.
+The win rates above include them.)
+
+So the curve did what it was built for: it moved bets from overbets and jams to 3/4 pot and
+about pot. It did not win more. Against the `_v2` bots the big bets of `L` were already folded to 67% of
+the time, so they were not a clear mistake. Why the better fold prediction brings no gain
+is not proven. One possible cause is that the raise share and the strength of the hands that
+continue are still not modelled by size.
+
+**Health.** No crash or restart, no solve error, GPU the whole time (flop 1.4 to 1.5 s, turn 0.5 s,
+river 0.1 s per solve). Fallback decisions in the four new `F` runs: 3 in 12,000 hands against
+the `_v2` bots, 8 in the first 11,803 against the usual six; `L` had 3 in 12,000.
+
+**Decision: not adopted.** Both conditions failed. `--fold-curve` stays in the code, default off, and
+the live server is unchanged. The intervals are wide (±22 to ±29), so this does not show that the
+curve is harmful, only that it did not reach the bar set in advance. Plan item 3 (free sizes for our
+own bets) depended on this pass and is on hold.
 
 ## Check for step 1 (decided before running)
 
