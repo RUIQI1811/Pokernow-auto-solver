@@ -48,9 +48,9 @@ class SharinganAgent:
 
     A request the server refuses is answered with check/fold and counted in
     ``stats["request_error"]``; a server that is gone raises, so a match cannot go on
-    against a dead opponent. ``stats["fallback"]`` counts decisions the server itself could
-    not take from its strategy; ``stats["empty_blueprint"]`` is the part of them where the
-    strategy file had no entry.
+    against a dead opponent. ``stats["fallback"]`` counts decisions the server says it did not
+    take from its strategy. It does not report spots the strategy file has no entry for (it
+    then plays by hand strength and still says "blueprint"); in our matches that was 0.03%.
     """
 
     def __init__(self, client: SharinganClient, name: str = "sharingan", seed: int = 0):
@@ -71,8 +71,6 @@ class SharinganAgent:
         finally:
             self.stats["decide_seconds"] += time.monotonic() - t
         self.stats[reply["source"]] += 1
-        if "empty distribution" in (reply.get("fallback_reason") or ""):
-            self.stats["empty_blueprint"] += 1
         a = reply["action"]
         if a["type"] == "raise":
             return Action.raise_to(a["to"]) if obs.legal.facing_bet else Action.bet(a["to"])

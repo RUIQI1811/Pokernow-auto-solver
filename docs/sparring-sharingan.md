@@ -28,8 +28,7 @@ licence we can use:
 * `apai.solvers.sharingan`: starts `sharingan-serve` on a free port of 127.0.0.1 (upstream's
   default listens on every interface) and talks to it. None of its code is copied into `src/`.
 * `apai.agents.sharingan.SharinganAgent`: sends our cards, the board and the public history,
-  plays the answer. Counts `blueprint`, `search`, `fallback` (`empty_blueprint` = the strategy
-  file has no entry), `request_error`.
+  plays the answer. Counts `blueprint`, `search`, `fallback`, `request_error`.
 * `scripts/ring_vs_bots.py`: `sharingan` works in `--lineups` and as `--hero`.
 
 What we read in its source: `sharingan-serve` opens one outgoing connection only with
@@ -83,3 +82,30 @@ Blueprint B-local, no search, in the cloud. 500 decks × 6 seats, seed 0, per-ha
 pooled 95% upper bound is below 0; at most 2% of its decisions are fallbacks; no crash.
 S6 − TAG6 is reported, not part of the rule: Sharingan does not exploit weak bots, so a TAG bot
 may well win more from them.
+
+## Result (2026-12-23, cloud, B-local checked against its published sha256): PASSED
+
+| Bot at a table of five Sharingan | 500 decks, seed 0 (the check) | 3000 decks, seed 1 (extra) |
+| --- | --- | --- |
+| tag | −19.3 ± 36.3 | −26.9 ± 15.8 |
+| lag | −18.3 ± 49.7 | −60.4 ± 21.7 |
+| nit | −13.3 ± 27.1 | −7.7 ± 11.0 |
+| passive | −18.0 ± 32.8 | −27.2 ± 14.4 |
+| station | −261.7 ± 78.9 | not run |
+| maniac | −141.4 ± 104.5 | not run |
+| pooled by deck | **−78.7 ± 37.7** | |
+
+bb/100, 6 hands per deck. Every mean is below 0 and the pooled upper bound is −41: pass. No
+crash, no refused request. The extra run was added after seeing the wide intervals of the first
+one; it is not part of the rule. The nit's loss is not established in either run.
+
+* **Fallbacks**: the server reports none, but it hides spots its file has no entry for. A copy
+  built with a log line there counted 10 in 84,544 decisions (0.01%, worst run 0.03%).
+* **S6 − TAG6** (reported only): mixed −142.0 ± 95.1, soft +4.8 ± 67.2, hard +21.2 ± 58.2, pooled
+  −38.6 ± 43.5. Sharingan itself won +49.0 ± 31.4 against the usual lineups. As expected it
+  does not punish weak bots: a TAG bot earns more at the mixed table (station and maniac).
+* About 3 ms per decision on 4 cores with 15 GB RAM.
+
+So it is a sound, harder opponent, not a better way to beat weak players. Not done: our own
+agent (R6, reads) against it, which needs the solved preflop and the GPU on Ruiqi's PC, and
+its turn/river search.
