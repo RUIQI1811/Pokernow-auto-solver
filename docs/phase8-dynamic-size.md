@@ -213,9 +213,8 @@ The win rates above include them.)
 
 So the curve did what it was built for: it moved bets from overbets and jams to 3/4 pot and
 about pot. It did not win more. Against the `_v2` bots the big bets of `L` were already folded to 67% of
-the time, so they were not a clear mistake. Why the better fold prediction brings no gain
-is not proven. One possible cause is that the raise share and the strength of the hands that
-continue are still not modelled by size.
+the time, so they were not a clear mistake. Why the better fold prediction brought no gain is
+looked at in the next section.
 
 **Health.** No crash or restart, no solve error, GPU the whole time (flop 1.4 to 1.5 s, turn 0.5 s,
 river 0.1 s per solve). Fallback decisions in the four new `F` runs: 3 in 12,000 hands against
@@ -225,6 +224,92 @@ the `_v2` bots, 8 in the first 11,803 against the usual six; `L` had 3 in 12,000
 the live server is unchanged. The intervals are wide (±22 to ±29), so this does not show that the
 curve is harmful, only that it did not reach the bar set in advance. Plan item 3 (free sizes for our
 own bets) depended on this pass and is on hold.
+
+## Why the curve did not win more (2026-12-23)
+
+Asked by Ruiqi. All from the saved hands, no new match.
+
+**Where the money moved.** Until the agent first acts differently, both arms play a hand the same
+way, so each hand's F − L result can be booked on that first difference
+(hands 51 to 1000, bb/100 over all hands). Against the `_v2` bots 75% of hands were identical, and:
+
+| first difference | hands | F − L, bb/100 |
+|---|---|---|
+| both bet, another size | 618 | +7.8 ±12.7 |
+| `L` raises, `F` calls, folds or checks | 204 | +4.9 ±12.1 |
+| both raise, another size | 115 | +3.2 ±6.0 |
+| `F` bets, `L` checks | 1011 | +1.2 ±13.2 |
+| `L` bets, `F` checks | 498 | −2.1 ±10.1 |
+| call or fold instead of the other | 224 | −2.2 ±12.3 |
+| **`F` raises, `L` calls or folds** | **124** | **−13.5 ±9.4** |
+
+The bet sizes the curve was built for may have gained a little. One group lost clearly: the hands
+where the curve made the agent raise. (Seven groups were looked at, so one alone at this level is
+a lead, not proof.)
+
+**The read was wrong about raises.** `scripts/diag_read_accuracy.py` replays the matches and compares
+the read in force with what the bot then did. Fold share, predicted and real, both arms together:
+
+| the bot faces | `_v2`: real | live | curve | usual: real | live | curve |
+|---|---|---|---|---|---|---|
+| a bet | 28% | 30% | 26% | 14% | 17% | 13% |
+| an all-in bet | 82% | 45% | 83% | 45% | 23% | 45% |
+| a raise | 7% | 23% | 14% | 2% | 12% | 5% |
+| **an all-in raise** | **21%** | 29% | **46%** | **12%** | 18% | **31%** |
+
+Facing bets the curve is right. Facing raises it expects more than twice the real folds. All twelve bots
+fold less to raises than the curve says. A player who is raised has just bet or raised himself, so his hand is stronger than average. Three
+causes in the code:
+
+1. the curve had one average level per opponent, so rarely seen raise cells were pulled toward his folds to bets;
+2. a raise cell with fewer than 20 chances fell back to an all-streets cell that mixes bets and
+   raises (**live has this too**);
+3. facing an all-in, where he cannot raise, his raising share was spread over folding and calling. Those
+   are his best hands and they call (**live has this too**).
+
+**Fix: `--raise-reads`** (default off, works with and without the curve). Raises get their own average level
+in the curve (prior: 1.0 ±1.0 lower in logit); a raise cell falls back only to other raises, and with
+too few of those there is no read and the solved strategy stays; the raising share calls an all-in.
+
+| log loss, lower is better | live | live + fix | curve | curve + fix |
+|---|---|---|---|---|
+| `_v2`: bet / all-in bet | 0.614 / 0.818 | 0.614 / 0.823 | 0.581 / 0.439 | **0.578 / 0.398** |
+| `_v2`: raise / all-in raise | 0.968 / 0.508 | 0.821 / 0.515 | 0.880 / 0.702 | **0.784 / 0.441** |
+| usual: bet / all-in bet | 0.470 / 0.734 | 0.470 / 0.727 | 0.432 / 0.578 | **0.429 / 0.550** |
+| usual: raise / all-in raise | 0.880 / 0.356 | 0.788 / 0.360 | 0.819 / 0.420 | **0.738 / 0.289** |
+
+Curve + fix predicts best in all eight groups; its folds to an all-in raise are 26% (real 21%)
+and 15% (real 12%). Without the curve the fix helps against raises but not against all-in raises.
+
+**Does this explain the losing hands?** In the 94 turn and river hands of the losing group (`_v2` bots,
+`F` raises, `L` does not) the curve expected 35% folds, the bots folded 19%, and the fixed read says 19%.
+Those hands lost 13.6 bb each on average. When the bot folded, `F` came out 19 bb ahead of `L`, and 21 bb
+behind when he did not, so 16 points of missing folds are worth about 6 bb, roughly half of the loss.
+In the same group against the usual six the curve happened to be right (20% expected, 19% real)
+and there was no clear loss (−2.4 bb each, 27 hands).
+
+**What the fix does to the play is not settled.** Solving 15 of the losing spots again on a CPU
+(from the preflop ranges, skipping the flop) the share of raises went from 36% to 32%, `L` 18%. That is
+too few spots to call a change. Some raises go away, others appear, since a player who calls
+raises more often is also worth raising for value.
+
+**Not explained.** Against the usual six this group of hands cost only 1.2 bb/100, so the −16.8 there has another
+cause or is luck (its interval includes 0). Most of it is tag (−65.8 ±47.2), in hands where a jam became
+a smaller bet. Better prediction has failed to win before (size buckets, relative reads), so the fix needs
+its own match.
+
+## Check for the raise fix (decided before running)
+
+* `R` = live settings + `--fold-curve --raise-reads`. Same deals and settings as step 2, seeds 0 and 10,
+  500 decks per bot, `--from-deck 25`.
+* First the six `_v2` bots against the finished LV-s0 / LV-s10 (= `L`). Only if the pooled paired
+  R − L is > 0 with a 95% lower bound ≥ −20 bb/100, the usual six against PFA-s0 / PFA-s10, which need a
+  lower bound ≥ −20. Adopt if both hold and nothing crashes.
+* Also report R − F and the group "raises where `L` does not".
+* Bias: the fix was found on these same deals and bots, so a narrow pass needs new seeds before it
+  goes live.
+* With intervals near ±29, the mean on the `_v2` bots has to be about +9 or more to pass.
+* The run is on Ruiqi's PC and starts only when Ruiqi says so.
 
 ## Check for step 1 (decided before running)
 
