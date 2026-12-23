@@ -3,18 +3,23 @@ import random
 import numpy as np
 import pytest
 
-from apai.agents.hand_strength import FULL_DECK
-from apai.agents.ring_gto import RingGtoAgent, _HandOff
+from apai.agents.hand_strength import FULL_DECK, evaluate_cards
+from apai.agents.offset_gto import ReadTracker
+from apai.agents.ring_gto import RingGtoAgent, RingOffsetGtoAgent, _HandOff
 from apai.core.types import ActionKind, ActionRecord, LegalActions, Observation, PlayerView, Street
+from apai.features.roles import RoleCounts
 from apai.solvers.gtopen import GTOpenClient, PreflopGame
 from apai.solvers.multiway import (
     STYLES,
     MultiShape,
     MultiwaySolve,
+    SeatRead,
     _round_endings,
     build_tree,
     continuation_policy,
+    fit_shares,
     styled,
+    top_share,
     translate,
 )
 from apai.solvers.preflop import LazyPreflop
@@ -133,6 +138,97 @@ def test_translate_nearest_size_and_missing_raise():
     assert translate(vs_raise, "raise", 150, False) is None
 
 
+# ------------------------------------------------------------------------------- reads
+def test_fit_moves_the_hands_that_lose_least():
+    n = 200
+    strength = np.linspace(0, 1, n)
+    # folding is worth 0, calling gains with strength
+    value = np.stack([np.zeros(n), 10 * (strength - 0.5)])
+    reach = np.random.default_rng(0).random(n)
+    s = fit_shares(value, reach, np.array([0.2, 0.8]), np.zeros(2), soft=0.1)
+    assert (s * reach).sum(1) / reach.sum() == pytest.approx([0.2, 0.8], abs=0.005)
+    assert s[0, :30].min() > 0.9 and s[1, 50:].min() > 0.9  # the weakest fold
+
+
+def test_top_share_takes_the_best_hands():
+    got = top_share(np.array([[0.25, 0.25, 0.0, 0.5]]), 0.6)
+    assert got[0] == pytest.approx([0, 0.4, 1, 1])
+
+
+def station(street, role, situation):
+    return np.array([0.1, 0.85, 0.05]) if situation.startswith("facing") else np.array([0, 0.9, 0.1])
+
+
+def shares(m, path):
+    s, r = m.node_strategy(path), m.ranges_after(path)[m.node(path).player]
+    w = np.array([x for _, x in r])
+    return (s * w).sum(1) / w.sum()
+
+
+BOARD = ["Qs", "8h", "3d", "5c"]
+
+
+@pytest.mark.parametrize("board", [BOARD, [*BOARD, "2s"]])
+def test_a_read_player_plays_his_read_and_we_stop_bluffing(board):
+    ranges = [some_range(250, k) for k in range(3)]
+    kw = dict(pot=30, stack=190, iterations=80)
+    free = MultiwaySolve(board, ranges, **kw)
+    reads = {0: SeatRead(station, 1.0), 1: SeatRead(station, 1.0)}
+    held = MultiwaySolve(board, ranges, **kw, reads=reads, aggressor=2)
+    assert shares(held, (0, 0, 2)) == pytest.approx([0.1, 0.85, 0.05], abs=0.04)
+    assert shares(held, ())[0] == pytest.approx(0.9, abs=0.04)
+    assert shares(free, (0, 0, 2))[0] > 0.4  # he would fold far more in equilibrium
+    # the weakest third of the hands: bet as bluffs in equilibrium, not here
+    rank = [evaluate_cards(c[:2], c[2:], *board) for c in held.combos[2]]  # lower is better
+    weak = np.argsort(rank)[-len(rank) // 3 :]
+    bluffs = [1 - m.node_strategy((0, 0))[0][weak].mean() for m in (free, held)]
+    assert bluffs[1] < 0.6 * bluffs[0]
+
+
+def test_half_trusted_read_lands_between():
+    ranges = [some_range(250, k) for k in range(3)]
+    fold = [
+        shares(
+            MultiwaySolve(
+                [*BOARD, "2s"], ranges, 30, 190, iterations=80, reads={0: SeatRead(station, t)}, aggressor=2
+            ),
+            (0, 0, 2),
+        )[0]
+        for t in (0.0, 0.5, 1.0)
+    ]
+    assert fold[0] > fold[1] + 0.1 > fold[2] + 0.2
+
+
+def test_no_target_means_no_change():
+    ranges = [some_range(80, k) for k in range(3)]
+    a = MultiwaySolve(BOARD[:3], ranges, 30, 190, iterations=15)
+    b = MultiwaySolve(
+        BOARD[:3], ranges, 30, 190, iterations=15, reads={0: SeatRead(lambda *_: None, 0.5)}, aggressor=1
+    )
+    assert np.allclose(a.node_strategy(()), b.node_strategy(()))
+
+
+def test_decisions_get_the_read_of_their_situation():
+    seen = []
+
+    def targets(*cell):
+        seen.append(cell)
+        return None
+
+    ranges = [some_range(30, k) for k in range(3)]
+    reads = {p: SeatRead(targets, 0.5) for p in range(3)}
+    MultiwaySolve(BOARD[:3], ranges, 30, 190, iterations=1, reads=reads, aggressor=1)
+    # first player calls before the raiser, last player after him; "turn" for the rest of the hand
+    want = {"donk", "probe", "facing_bet", "facing_raise"}
+    assert {c[2] for c in seen if c[:2] == ("flop", "caller")} == want
+    assert {c[2] for c in seen if c[:2] == ("flop", "aggressor")} == {"no_bet", "facing_bet", "facing_raise"}
+    assert {c[0] for c in seen} == {"flop", "turn"}
+    for aggressor, role in ((None, "limped"), (-1, "caller")):
+        seen.clear()
+        MultiwaySolve(BOARD[:3], ranges, 30, 190, iterations=1, reads=reads, aggressor=aggressor)
+        assert {c[1] for c in seen} == {role}
+
+
 # ------------------------------------------------------------------------------- agent
 class _NoTree(LazyPreflop):
     def __init__(self, n=3):
@@ -229,3 +325,58 @@ def test_second_raise_goes_to_the_rule():
     ]
     a.act(obs(F, FLOP, acts, stacks=(70, 180, 150), bets=(120, 10, 40)))
     assert a.stats["mw_search_off_tree"] == 1 and a.stats["multiway_decisions"] == 1
+
+
+def reading_agent(**kw):
+    a = RingOffsetGtoAgent(
+        GTOpenClient("http://127.0.0.1:9"),
+        _NoTree(),
+        seed=1,
+        multiway_search=True,
+        multiway_iterations=3,
+        trust=0.3,
+        trust_ramp=200,
+        **kw,
+    )
+    a._hand_id, a._broken, a._pf = "h1", False, a.preflop
+    return a
+
+
+def know(a, name, hands=100):
+    t = a.read_on(name)
+    t.version, t.read_hands, t.hands = 1, hands, hands
+    t._cells = {
+        ("postflop", role, sit): RoleCounts([5, 90, 5])
+        for role in ("caller", "limped", "aggressor")
+        for sit in ("facing_bet", "no_bet", "donk", "probe")
+    }
+    t._cells["preflop", "preflop", "vs_open"] = RoleCounts([10, 85, 5])
+    assert isinstance(t, ReadTracker)
+
+
+def test_search_uses_the_reads_it_has():
+    a = reading_agent()
+    know(a, "p2")
+    a.act(obs(Street.FLOP, FLOP, [rec(Street.PREFLOP, 0, ActionKind.RAISE, 5)]))
+    assert list(a._mw.reads) == [1] and a._mw.reads[1].trust == pytest.approx(0.15)
+    assert a._mw._aggressor == 2 and a.stats["mw_read_players"] == 1
+    b = reading_agent(multiway_reads=False)
+    know(b, "p2")
+    b.act(obs(Street.FLOP, FLOP, []))
+    assert not b._mw.reads and b._mw._aggressor is None
+
+
+def test_search_starts_from_the_preflop_read(monkeypatch):
+    a = reading_agent(pf_reads=True)
+    know(a, "p2")
+    monkeypatch.setattr(a, "_pf_path", lambda o: ())
+    asked = []
+
+    def reach(sol, path, pos, targets, weight):
+        asked.append((pos, targets("vs_open") is not None, weight))
+        return np.array([1.0] + [0.0] * 168)
+
+    monkeypatch.setattr("apai.agents.ring_gto.villain_reach", reach)
+    a.act(obs(Street.FLOP, FLOP, []))
+    assert asked == [("BB", True, 1.0)] and a.stats["mw_read_ranges"] == 1
+    assert len(a._mw_ranges[2]) < 13 < len(a._mw_ranges[0])

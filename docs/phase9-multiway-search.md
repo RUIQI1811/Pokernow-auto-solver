@@ -50,8 +50,7 @@ enough to replace our solve there, which would also be closer to Pluribus.
   paired check on multiway hands only), `scripts/probe_multiway_search.py` (speed, and distance
   from GTOpen's full 3-way solve).
 
-Known gaps: everyone is given the shortest stack (no side pots); reads are **not** used while
-three players are in; preflop is unchanged.
+Known gaps: everyone is given the shortest stack (no side pots); preflop is unchanged.
 
 ## Checks in the cloud (CPU, 2026-12-22/23)
 
@@ -108,6 +107,38 @@ over 24 hands), raising where the rule calls (−686 over 14), checking where th
 proven: these bots call far too much, the rule simply bets big for value and never bluffs, and
 the search plays as if they folded correctly. It is the same lesson as the heads-up tests.
 This says little about people, who do fold.
+
+## Reads in multiway pots (step 1 of the next steps)
+
+`RingOffsetGtoAgent(multiway_search=True)` now uses each opponent's read (public actions only) in
+three places; `multiway_reads=False` turns it off. Heads-up pots are unchanged.
+
+* **Preflop range**: his own preflop read along the hand's line, as in heads-up flops.
+* **This street**: at every decision he is held to the read with probability *trust* (the
+  heads-up dial: 0.3 at 200 hands up to 0.6 at 1000) and is free otherwise. Held means: his fold /
+  passive / aggressive shares are the read's, and the hands that lose least value by it are the
+  ones that change. Everyone else, we included, answers that mix.
+* **Rest of the hand**: with the same probability he bets and calls with his best hands, as often
+  as his read for the next street says; otherwise he picks among Pluribus' four styles.
+
+Checks: in a solve the held shares come out as asked (median error 0.1-0.2 points, worst 2.4).
+Against two "calls 80%" players our bluffs with weak hands largely disappear and the 3/4-pot bet
+grows; against two "folds 75%" players we bet small with nearly everything. Reads add about 20%
+to the solve time.
+
+**Rule, written before the run (2026-12-23).** `scripts/multiway_ab.py --reads 500`: the same two
+tables, fresh seeds 300 and 400, 150 iterations, 80 minutes per process, three arms on the same
+cards: the rule, the search without reads, the search with reads. Reads come from 500 hands the
+rule played beforehand and then stay fixed (trust 0.41). Pooled over the four files, *reads − rule*
+decides:
+
+* mean ≤ 0: stop here, the rule stays.
+* mean > 0: go on to the PC steps below (after asking Ruiqi). It counts as a win only if the 95%
+  interval is above zero; otherwise it is reported as unclear.
+
+Only seeds 0 and 7 were used while writing the code. A caveat that cannot be removed cheaply: once
+a multiway pot comes down to two players, the reads arm also uses the read in the heads-up solve,
+while the rule plays on as today. That is what live would do.
 
 ## Decision
 
