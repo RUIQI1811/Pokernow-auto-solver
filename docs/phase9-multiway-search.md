@@ -290,7 +290,7 @@ Ruiqi's go ("开"). As written above, with seed 1 and without waiting for the ot
 
 * **By the rule: passed.** The pooled interval is above 0 (and so is every table's), there was no program error, and
   decisions took 1.2 s on average.
-* Not a matter of a few big hands: seven of the ten largest differences went against the search, and without these ten the
+* Not a matter of a few big hands: eight of the ten largest differences went against the search, and without these ten the
   sum is higher. With every hand capped at ±20 bb the mean is +1.05 ± 0.32 (error over hands, not decks).
   The two arms ended with different chips in 1,200 of the 3,002 hands.
 * Slowest decision 7.0 s in the match (counters since the restart), 7.2 s in the full games.
