@@ -281,6 +281,8 @@ too few of those there is no read and the solved strategy stays; the raising sha
 Curve + fix predicts best in all eight groups; its folds to an all-in raise are 26% (real 21%)
 and 15% (real 12%). Without the curve the fix helps against raises but not against all-in raises.
 
+(Later: a match with the fix did not remove these losses, see "Result for the raise fix".)
+
 **Does this explain the losing hands?** In the 94 turn and river hands of the losing group (`_v2` bots,
 `F` raises, `L` does not) the curve expected 35% folds, the bots folded 19%, and the fixed read says 19%.
 Those hands lost 13.6 bb each on average. When the bot folded, `F` came out 19 bb ahead of `L`, and 21 bb
@@ -319,6 +321,51 @@ still rule bots, so a pass is not proof against people.
 * Bias: the fix was found on these same deals and bots, so a narrow pass needs new seeds before it
   goes live.
 * With intervals near ±29, the mean has to be about +9 or more to pass.
+
+## Result for the raise fix (2026-12-24)
+
+Run on Ruiqi's PC from b0ecd39, six `_v2` bots, paired by deck, `--from-deck 25`, seeds 0 and 10
+(5,700 decks). `R` = live + `--fold-curve --raise-reads`, `L` = live, `F` = live + `--fold-curve`,
+`G` = plain GTO.
+
+| comparison | bb/100 | bootstrap 95% | seed 0 | seed 10 |
+|---|---|---|---|---|
+| **R − L (the rule)** | **−4.3 ±27.6** | −32.2 to +23.0 | +20.6 ±38.2 | −29.1 ±39.8 |
+| R − F | −3.4 ±25.9 | −29.6 to +22.2 | +15.9 ±36.9 | −22.7 ±36.3 |
+| L − G | +22.9 ±34.3 | −10.5 to +58.0 | +11.8 ±47.8 | +34.0 ±49.2 |
+| R − G | +18.6 ±33.8 | −16.2 to +52.2 | +32.4 ±46.7 | +4.9 ±48.9 |
+
+| bot | R − L | R − F | L − G |
+|---|---|---|---|
+| nit_v2 | −7.7 ±29.1 | −3.9 ±33.1 | +26.8 ±38.9 |
+| tag_v2 | −19.8 ±64.3 | +10.9 ±51.4 | +53.7 ±64.8 |
+| lag_v2 | +8.9 ±66.6 | +59.5 ±55.1 | +23.2 ±90.1 |
+| station_v2 | −28.0 ±92.3 | −65.6 ±72.7 | +18.4 ±98.9 |
+| maniac_v2 | −46.2 ±81.9 | −5.5 ±103.6 | +123.6 ±119.1 |
+| passive_v2 | +67.0 ±52.0 | −15.9 ±36.7 | **−108.1 ±67.0** |
+
+Hands with a postflop bet of 50 bb or more: G 406, L 1703, F 792, R 883.
+
+**Health.** No crash or restart, 3 fallback decisions in 12,000 hands, GPU the whole time (flop 1.4 s,
+turn 0.4 s, river 0.1 s per solve).
+
+**Decision: not adopted.** The mean is not above 0 and the lower bound is below −20. `--fold-curve` and
+`--raise-reads` stay in the code, default off; live is unchanged.
+
+**The read is fixed, the play is not.** On the hands of `R`, folds predicted by the read `R` used and real folds:
+facing a bet 30% / 32%, an all-in bet 73% / 75%, a raise 8% / 8%, an all-in raise 24% / 21%. The
+group the fix was meant for did not improve: hands where `R` raises and `L` calls or folds
+lose **−15.0 ±8.8 bb/100** (153 hands; it was −13.5 ±9.4 with `F`, on the same deals, so this is not
+independent evidence). So the earlier explanation, too many folds expected against raises, does not
+carry these losses. In 132 of the 153 hands the bot did not fold, and those lose 13.5 bb each. A guess that fits, not
+checked: the lock matches how often a bot continues but keeps the solver's mix of hands, and a rule bot that has bet
+continues with a stronger one.
+
+**Live against plain GTO on the `_v2` bots.** Live is ahead by +22.9 ±34.3, which meets the usual rule
+(mean > 0, lower bound ≥ −20) but is not clearly above 0. On the old bots the same lead was +203 ±39. Most
+of the lead seen so far came from bots that hardly fold. Against passive_v2 live is clearly worse than GTO:
+the largest single part is turn bets that live turns from about 3/4 pot into an overbet or a jam
+(77 hands, −7.9 ±4.7 bb each).
 
 ## Check for step 1 (decided before running)
 
