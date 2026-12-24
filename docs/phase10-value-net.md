@@ -253,9 +253,25 @@ it **misses the 1.0% bar both times**, and the bar stays as written. The work st
 no agent uses it, live unchanged. The rounds used different flops and different iteration counts, so
 1.40 to 1.19 does not measure what the new data alone gave.
 
-Speed: 27-33 s for 100 flop iterations on 4 cloud cores, so about a minute for the 200 used here
-(the search: 2-4 s). That is over the 10 s per decision of a match without a GPU, and the GPU time was
-not measured.
+Speed: 27-39 s for 100 flop iterations on 4 cloud cores, so about a minute for the 200 used here
+(the search: 2-4 s). On Ruiqi's PC (2026-12-25, `scripts/multiway_net_speed.py`, four flops, two runs), with
+two heads-up matches using the same GPU:
+
+| Device | iterations | mean | range |
+| --- | --- | --- | --- |
+| RTX 5070 Ti | 100 | 9.5 s | 7.0-11.2 s |
+| RTX 5070 Ti | 200 | 17.2 s | 13.1-21.5 s |
+| CPU, 4 threads (one flop) | 100 | 20.0 s | |
+
+Add 1-1.6 s per flop to set up the board. The search of phase 9 took 2.6 s per solve on the same PC. So the
+200 iterations of the check do not fit in 10 s per decision; the GPU was not measured idle. The GPU is
+only about twice as fast as four CPU threads. One iteration makes thousands of small tensor operations
+(node by node), so batching nodes is the likely way to speed it up; not tried.
+
+GPU and CPU play differed by up to 0.067 in mean action frequency at one decision. Changing the ranges by
+one part in 10 million on the CPU alone moves it by 0.03-0.05, at decisions reached less than 0.5% of the
+time, while the players' values move by at most 0.08% of the pot. So rounding probably explains it; where
+the GPU's difference sits was not checked.
 
 ### What a match would still need
 
@@ -270,6 +286,6 @@ Not planned after this result; written down in case it is picked up.
 * **Three-player turns and rivers.** Either the phase 9 search, which is there and has reads, or the
   solver in `tools/multiway_cfr` (about 3 s per turn on one core). The latter needs a Windows build, not
   tried, and can lock whole strategies on the first street only, so the same fit has to be added.
-* **Speed** on the PC's GPU, first of all: if 200 iterations do not fit in 10 s, the rest is moot.
+* **Speed**, first of all: 200 iterations take 17 s on the PC's busy GPU, and the limit is 10 s.
 * Pots with four or more players stay with the current rule. Stacks other than 100bb were trained only
   as far as the turns above cover them.
