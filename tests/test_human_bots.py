@@ -94,10 +94,27 @@ def test_v3_bots_fold_to_raises_and_differ():
     assert fold(nit, "facing_raise") > 0.2  # the _v2 bots hardly ever do
 
 
-def test_v3_bots_are_heads_up_only_and_take_odd_sizes():
+def test_v3_bots_play_legally_at_every_table_size():
+    rng = random.Random(5)
+    for n in range(3, 10):
+        agents = [make_agent(f"{STYLES[k % 6]}_v3", name=str(k), seed=k) for k in range(n)]
+        stacks = [rng.randint(20, 1000) for _ in range(n)]
+        table = Table(TableConfig(n_players=n, stack_mode="persistent", starting_stacks=stacks))
+        for d in range(25):
+            table.play_hand(agents, deck_seed=100 * n + d)
+
+
+def test_v3_bots_fold_more_to_a_bet_with_two_opponents_left():
+    ring = human_styles()["tag_v3"]["ring"]["cells"]
+    for role in ("aggressor", "caller"):
+        two, one = ring[f"flop+|{role}|facing_bet|2"], ring[f"flop|{role}|facing_bet|2"]
+        assert two[0] > one[0]
+
+
+def test_single_players_are_heads_up_only_and_bots_take_odd_sizes():
     three = Table(TableConfig(n_players=3))
     with pytest.raises(ValueError, match="heads-up"):
-        three.play_hand([make_agent("tag_v3", name=str(i)) for i in range(3)], deck_seed=1)
+        three.play_hand([make_agent("p01_v3", name=str(i)) for i in range(3)], deck_seed=1)
     odd = HumanAgent("maniac_v3", seed=4)
     odd.bet_sizes = [0.08]
     table = Table(TableConfig(n_players=2, starting_stack=1000))
@@ -108,5 +125,8 @@ def test_v3_bots_are_heads_up_only_and_take_odd_sizes():
 
 def test_styles_file_has_no_names():
     assert {f"{s}_v3" for s in STYLES} <= set(human_styles())
-    for p in human_styles().values():
-        assert set(p) == {"cells", "bluff", "slow", "bluff_share", "sizes", "jams"}
+    fields = {"cells", "bluff", "slow", "bluff_share", "sizes", "jams"}
+    for name, p in human_styles().items():
+        ring = name.removesuffix("_v3") in STYLES
+        assert set(p) == (fields | {"ring"} if ring else fields)
+        assert not ring or set(p["ring"]) == fields

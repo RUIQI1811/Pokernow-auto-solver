@@ -28,7 +28,8 @@ lets the bots play each other and moves every threshold to the quantile that giv
 folds, calls and raises. Bluff and slow-play rates are set so that the hands shown down after a
 bet or a check are as often weak or strong as people's. Bet sizes are drawn from people's sizes; on
 the turn and river better hands tend to bet bigger, as shown hands do.
-Heads-up only, fitted at 100 bb.
+Fitted at 100 bb. The six styles have two sets of numbers, heads-up and six-player table (below); the bots of single
+people are heads-up only.
 
 ## How far off the `_v2` bots were
 
@@ -57,6 +58,38 @@ fitting: the numbers from one half of a person's hands, with 30 decisions per si
 added, predicted the other half better than the style alone for all 40. The mean gap fell from 9.5 to 3.2 percentage
 points. (The weight of 30 was picked on the same test, from 10 to 1000; 10 and 100 are almost as good.)
 The fitted bots miss their own person by 3.1 points on average (about 3,900 simulated hands each, so partly noise).
+
+## Six-player table
+
+Same six styles at tables with six players dealt in; `ring` in `human_v3.json`, used as soon as more than two players are
+dealt in. Situations before the flop carry the position; after the flop, situations with two or more opponents left
+(called 3-way below) have their own thresholds.
+
+* Fitted on PokerStars only: 3.47 million player-hands of 1,968 people. Checked on Full Tilt and Absolute
+  Poker, 1.66 million player-hands of 1,269 people, which the fit never saw.
+* Commands: `human_styles.py PS.phhs --seats 6 --min-hands 500`, then `fit_human_bots.py --seats 6` twice, 8 rounds of
+  36,000 hands and 3 rounds of 150,000 (the second goes on from the first).
+
+Shares in % (PokerStars / unseen rooms / `_v2` / `_v3`), after the flop:
+
+| | nit | tag | lag | station | maniac | passive |
+|---|---|---|---|---|---|---|
+| 3-way: folds to a bet | 80/81/63/79 | 74/75/49/74 | 70/71/47/70 | 61/64/35/61 | 63/65/44/62 | 72/74/54/72 |
+| 3-way: raises a bet | 6/5/3/6 | 8/8/5/8 | 9/9/6/9 | 6/6/1/6 | 11/11/10/10 | 6/6/2/7 |
+| 3-way: folds to a raise | 81/83/29/78 | 78/82/39/73 | 77/81/35/74 | 74/80/39/71 | 74/78/37/73 | 79/81/42/75 |
+| 3-way: bets when free | 20/21/23/22 | 29/31/33/31 | 29/31/42/31 | 22/23/17/22 | 35/34/60/36 | 18/20/17/19 |
+| one opponent: folds to a bet | 67/68/40/65 | 57/59/25/55 | 51/53/20/50 | 46/49/12/48 | 44/46/18/45 | 58/60/29/59 |
+| one opponent: folds to a raise | 38/41/2/43 | 43/46/3/45 | 41/43/3/41 | 27/34/0/30 | 38/44/7/42 | 32/37/0/32 |
+| folds to a preflop jam | 61/58/2/57 | 58/57/0/60 | 56/53/1/60 | 62/58/1/64 | 52/52/0/54 | 58/55/1/59 |
+
+* Mean gap to the unseen rooms over all situations: `_v3` 1.6 to 3.4 percentage points, the PokerStars people themselves
+  1.3 to 3.4, `_v2` 10 to 31. So the bots are about as close to strangers as one room's players are to another's.
+* 3-way folds by size of the bet (under 0.4 pot, up to 0.6, 0.85, 1.3, 2.2), mean of styles and streets: unseen people
+  60/74/77/85/87, `_v3` 58/71/74/83/83, `_v2` 8/42/43/56/47.
+* Not used in the fit: hands that see a flop reach showdown 23 to 30% (unseen people), 27 to 32% (`_v3`), 55 to 68% (`_v2`).
+* Weak spots: 3-way river raises are rare (17 to 54 cases per bot in the check, 31 to 187 per style in the PokerStars
+  data), and so are 3-way bets over 2.2 pot (`_v3` folds 66%, people about 95%). Tables of 3 to 5 or 7 to 9 use the
+  six-player numbers of the same position name, which is not checked.
 
 ## Check (decided before running)
 

@@ -5,7 +5,7 @@ from apai.agents.simple import CallingAgent, RandomAgent
 
 def make_agent(spec: str, name: str | None = None, seed: int = 0):
     """'tag' / 'lag' / 'nit' / 'station' / 'maniac' / 'passive' / 'random' / 'caller',
-    or a style with '_v2' (folds to bets) or '_v3' (fitted to people, heads-up only)."""
+    or a style with '_v2' (folds to bets) or '_v3' (fitted to people)."""
     spec = spec.strip().lower()
     if spec == "random":
         return RandomAgent(name or "random", seed=seed)

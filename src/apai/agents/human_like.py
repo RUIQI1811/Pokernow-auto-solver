@@ -1,11 +1,13 @@
-"""The ``_v3`` bots: heads-up opponents fitted to how people really played.
+"""The ``_v3`` bots: opponents fitted to how people really played.
 
 Each bot has a fixed style and does not adapt. In every situation (street, role, facing nothing, a
 bet or a raise, size of the bet faced) it compares its hand strength with thresholds that were
 fitted until it folds, calls and raises as often as a group of people did there
 (``scripts/fit_human_bots.py``; numbers in ``human_v3.json``, sums over anonymized hands).
 Bet sizes are drawn from the sizes those people used. Bluffs and slow plays are random, as often
-as the hands shown at showdown suggest. Fitted with two players and about 100 big blinds.
+as the hands shown at showdown suggest. Fitted with about 100 big blinds, once heads-up and once
+at a six-player table (``ring``, used whenever more than two players are dealt in); the bots of single
+players only know heads-up play.
 """
 
 from __future__ import annotations

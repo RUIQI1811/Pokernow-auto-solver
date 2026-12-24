@@ -10,7 +10,8 @@ raises, and the bluff and slow-play rates are scaled until the hands shown down 
 styles. Where he played little, the numbers of the style nearest to him fill the gap.
 
 ``--seats 6`` fits the same six styles at a six-player table, from a file measured with ``--seats 6``, and adds the
-numbers to the bots already in ``--out``.
+numbers to the bots already in ``--out``. If they are there already, the fit goes on from them (a few
+long rounds after the short ones, for the rare situations late in three-way pots).
 """
 
 from __future__ import annotations
@@ -277,7 +278,11 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
     targets = json.loads(Path(args.targets).read_text(encoding="utf-8"))
-    params = fit(targets, args.rounds, args.hands, args.workers, seats=args.seats)
+    bots = json.loads(Path(args.out).read_text(encoding="utf-8")) if args.seats > 2 else {}
+    start = {n: bots[n + args.suffix].get("ring") for n in targets} if bots else {}
+    if not all(start.values()):
+        start = None
+    params = fit(targets, args.rounds, args.hands, args.workers, start=start, seats=args.seats)
     if args.players:
         people = json.loads(Path(args.players).read_text(encoding="utf-8"))
         own = {n: blend(p, targets[p["near"]]) for n, p in people.items()}
@@ -286,7 +291,6 @@ def main() -> None:
         targets |= own
     named = {n + args.suffix: p for n, p in params.items()}
     if args.seats > 2:
-        bots = json.loads(Path(args.out).read_text(encoding="utf-8"))
         named = bots | {n: {**bots[n], "ring": p} for n, p in named.items()}
     Path(args.out).write_text(json.dumps(named, separators=(",", ":")) + "\n", encoding="utf-8")
     if args.check_out:
