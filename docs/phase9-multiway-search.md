@@ -216,4 +216,28 @@ Two heads-up matches and another project were running on the PC at the time. The
 reads add about a third to a flop in the cloud, and the match's own 10 s limit covers that. The match
 (L6 against M6, as planned above) waits for the runs already on the PC.
 
+### New opponents (2026-12-24, no match played yet)
+
+Ruiqi: use the newest bots, and start with v3, which first has to learn multiway pots. v3 is trained on
+human hands and so far only knows heads-up play. The match against the v2 bots above comes off the
+queue; the same two arms and the same rule will be used against v3, with the lineups written here
+before that run.
+
+### Against the Pluribus copy (written before the run, not started)
+
+A second, stronger opponent for later: the multiway search against five Sharingan
+([the bot](sparring-sharingan.md)). We expect to lose to it; the question is whether the search loses less than
+the rule does.
+
+* **M5** = `--hero offset --multiway-search`, everything else as in **R5** (`--hero offset`), which has
+  already played: 1000 decks × 6 seats, 100bb, seed 0, B-local without search. Same cards, so M5 − R5
+  is paired by deck. The search code is newer than R5's; without `--multiway-search` the hero is meant to be the same.
+* Said afterwards: M5 − R5 in bb/100 with its 95% interval (`compare_ring.py`). "Better" if the interval
+  is above 0, "worse" if it is below 0, else "no clear difference". Then the same on the multiway hands only
+  (`multiway_hands.py`), decision time, fallbacks, crashes.
+* **It does not decide adoption.** That stays with the match against v3. A lower
+  bound under −20 bb/100 here is a warning to look into first.
+* Known limits: five copies of one program; it has holes against bet sizes it does not know; and
+  it folds a lot before the flop, so there may be few multiway pots and a wide interval.
+
 If it passes, putting it live is a separate question to Ruiqi.
