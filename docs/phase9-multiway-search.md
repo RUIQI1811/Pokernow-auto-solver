@@ -231,7 +231,7 @@ That commit merges into this branch without conflicts. All arms use its `human_v
 The three-player value network (PR #20) was to be a third arm if it passed its own check. It did not
 (1.19% of the pot against a bar of 1.0%), so the match is the search with reads against the current rule.
 
-### Match on the v3 bots (written beforehand; not played yet)
+### Match on the v3 bots (written beforehand; result below)
 
 Only 2-4% of the hands are pots where the hero and two others see the flop (360 hands per table,
 `tag_v3` in the hero's seat). A 500-deck match would hold roughly 260 of them, fewer than the 658 of the second
@@ -274,8 +274,44 @@ with two raise-reads runs on the same GPU. It took under 4 minutes, no crash.
 * Fast enough: every decision under 5 s, reads included.
 * In 22 of the 150 hands the search gave up at once because four or more saw the flop; the rule played them.
 * Reads − rule: +2.03 ± 3.46 bb per multiway hand. Too few hands to say anything about strength.
-* At this speed the full 3,000 hands would take about 80 minutes. **Not run**: Ruiqi has not asked for it. These 150
-  results have been seen, so a full match should use another seed (1).
+* At this speed the full 3,000 hands would take about 80 minutes. These 150
+  results have been seen, so the full match uses another seed (1).
+
+### Result of the match on the v3 bots (2026-12-24, 13:19-14:56 PC time): passed
+
+Ruiqi's go ("开"). As written above, with seed 1 and without waiting for the other runs on the PC. Same code as the speed run.
+
+| Table | multiway hands | reads − rule, bb per multiway hand | bb/100 over all hands |
+| --- | --- | --- | --- |
+| soft | 1002 | +2.40 ± 1.87 | +16.0 |
+| mixed | 1000 | +2.60 ± 1.67 | +13.4 |
+| hard | 1000 | +2.61 ± 1.54 | +8.4 |
+| **all** | **3002** | **+2.54 ± 0.98** | **+11.6** |
+
+* **By the rule: passed.** The pooled interval is above 0 (and so is every table's), there was no program error, and
+  decisions took 1.2 s on average.
+* Not a matter of a few big hands: seven of the ten largest differences went against the search, and without these ten the
+  sum is higher. With every hand capped at ±20 bb the mean is +1.05 ± 0.32 (error over hands, not decks).
+  The two arms ended with different chips in 1,200 of the 3,002 hands.
+* Slowest decision 7.0 s in the match (counters since the restart), 7.2 s in the full games.
+  Those (300 hands per table) ran without trouble; at −28 ± 66 bb/100 they say nothing about strength.
+* The PC ran out of memory at 13:29 (another project held about 30 GB). The watchdog stopped the three tables and went on five
+  minutes later from the saved decks. The two raise-reads runs were stopped and restarted by theirs as well.
+* 283 of the 2,631 hands since the restart were given up by the search, mostly four or more players on the flop.
+
+What it does not show: the bots never adapt, and people may. And the reads came from 500 hands on every opponent. **At the start of a
+real game there are none**, and in the cloud the search without reads lost a little to the rule (old bots).
+
+### New opponents (written before the run; needs Ruiqi's go)
+
+The same three tables and 1,000 multiway hands each, seed 2, `--reads 100` and without `--no-plain`: the search with reads from 100
+hands and the search without reads, both against the rule. An arm counts as good if its pooled interval is above 0.
+
+* Both good: the search can be used from the first hand.
+* Only the 100-hand reads good: used once every opponent in the pot has been seen for 100 hands, before that the rule.
+* Neither: only from 500 hands.
+
+Either way it goes live only if Ruiqi says so, with a switch to turn it off.
 
 ### Against the Pluribus copy (written before the run, not started)
 
