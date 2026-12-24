@@ -133,3 +133,42 @@ question to Ruiqi. What we will say:
 Also reported: decision time, fallbacks of both programs, crashes. Known limits: five copies of
 one program are not a table of different strong players; all five reads see the same style;
 and Sharingan has holes against bet sizes it does not know, so a win may come from those.
+
+### Result (run on Ruiqi's PC, 2026-12-23 13:20–15:00 PT, commit `c90eec6`)
+
+All three heroes finished their 6000 hands (1000 decks × 6 seats) without a crash.
+
+| Hero | bb/100 | 95% interval |
+|---|---|---|
+| R5, live settings with reads | +1.6 | −27.3 .. +30.5 |
+| G5, plain GTO | +5.0 | −19.4 .. +29.3 |
+| T5, TAG bot | −22.9 | −48.3 .. +2.5 |
+
+| Paired by deck | bb/100 | 95% interval |
+|---|---|---|
+| R5 − G5 (what the reads add) | −3.3 | −25.0 .. +18.4 |
+| R5 − T5 | +24.5 | −11.8 .. +60.9 |
+| G5 − T5 (not in the plan) | +27.9 | −5.8 .. +61.5 |
+
+By the rules written before the run:
+
+1. **How we do**: not distinguishable from break-even.
+2. **Do the reads hurt**: the lower bound, −25.0, is below the −20 limit, so this **misses the
+   limit** and counts as a point to look into. The mean is close to zero: the run does not show
+   that the reads hurt, and it does not rule out a loss of up to 25 bb/100 either.
+3. R5 − T5: ahead on average, but the interval includes 0.
+
+Health: 0.58 s per decision for R5 (slowest 10.7 s, the only slow decision it counted) and
+0.39 s for G5 (slowest 6.4 s). Fallbacks: 5 of 9886 decisions for R5, 7 of 10050 for G5.
+Sharingan answered every decision from its strategy file (46.7k–47.9k per run).
+
+**A look at point 2 in the saved hands** (done after seeing the result, so only a hint). R5 and G5
+played 610 of the 6000 hands differently, and 509 of those ended with different chips. Split by the
+street where they first differ: flop −5.1 ±14.4, turn −4.3 ±12.6, river +6.1 ±10.8. No single kind
+of change is worth more than 4 bb/100. The gap is not concentrated in the early hands: the first
+quarter of the run contributes −5.3 ±11.9 and the second half −5.2 ±14.3. This finds no specific
+fault in the reads; the interval is wide because few hands differ and those are big pots.
+
+**Decision**: nothing live changes. No further match is planned here; Sharingan stays available as
+a strong sparring partner. The limits listed above apply: this is one opponent program copied
+five times, and one seed.
