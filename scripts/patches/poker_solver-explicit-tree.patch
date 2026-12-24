@@ -1,0 +1,148 @@
+diff --git a/cpp/src/main.cpp b/cpp/src/main.cpp
+index 79da6ee..20b1dd6 100644
+--- a/cpp/src/main.cpp
++++ b/cpp/src/main.cpp
+@@ -666,6 +666,7 @@ int main(int argc, char **argv) {
+     config.bet_sizes = subgame.bet_sizes;
+     config.include_all_in = subgame.include_all_in;
+     config.max_raises = subgame.max_raises;
++    config.explicit_nodes = subgame.tree;
+     if (!subgame.players[0].hands.empty()) {
+         config.ranges[0] = subgame.players[0].hands;
+         config.range_weights[0] = subgame.players[0].weights;
+diff --git a/cpp/src/river_game.cpp b/cpp/src/river_game.cpp
+index e2da925..570a2a6 100644
+--- a/cpp/src/river_game.cpp
++++ b/cpp/src/river_game.cpp
+@@ -194,6 +194,7 @@ RiverGame::RiverGame(const RiverConfig &config) {
+     bet_sizes = config.bet_sizes;
+     include_all_in = config.include_all_in;
+     max_raises = config.max_raises;
++    explicit_nodes = config.explicit_nodes;
+ 
+     for (int player = 0; player < 2; ++player) {
+         hands[player] = build_hands(config.ranges[player], config.range_weights[player]);
+@@ -252,6 +253,19 @@ std::vector<Hand> RiverGame::build_hands(const std::vector<std::array<int, 2>> &
+ 
+ Tree RiverGame::build_tree() const {
+     Tree tree;
++    if (!explicit_nodes.empty()) {
++        // Children always come after their parent, so one forward pass gives the depths.
++        tree.nodes = explicit_nodes;
++        std::vector<int> node_depths(tree.nodes.size(), 0);
++        for (std::size_t i = 0; i < tree.nodes.size(); ++i) {
++            tree.max_depth = std::max(tree.max_depth, node_depths[i]);
++            tree.max_actions = std::max(tree.max_actions, tree.nodes[i].action_count);
++            for (int child : tree.nodes[i].next) {
++                node_depths[child] = node_depths[i] + 1;
++            }
++        }
++        return tree;
++    }
+     tree.nodes.reserve(512);
+     std::vector<State> states;
+     std::vector<int> depths;
+diff --git a/cpp/src/river_game.h b/cpp/src/river_game.h
+index 32e1195..59c2736 100644
+--- a/cpp/src/river_game.h
++++ b/cpp/src/river_game.h
+@@ -41,6 +41,8 @@ struct RiverConfig {
+     int max_raises = 1000;
+     std::array<std::vector<std::array<int, 2>>, 2> ranges{};
+     std::array<std::vector<double>, 2> range_weights{};
++    // When set, build_tree() returns this tree instead of generating one from the bet sizes.
++    std::vector<TreeNode> explicit_nodes;
+ };
+ 
+ class RiverGame {
+@@ -58,6 +60,7 @@ public:
+ 
+     std::array<std::vector<Hand>, 2> hands;
+     std::array<std::vector<double>, 2> hand_weights;
++    std::vector<TreeNode> explicit_nodes;
+ 
+ private:
+     std::vector<Hand> build_hands(const std::vector<std::array<int, 2>> &hole_cards,
+diff --git a/cpp/src/subgame_config.cpp b/cpp/src/subgame_config.cpp
+index fa6f126..8495ffb 100644
+--- a/cpp/src/subgame_config.cpp
++++ b/cpp/src/subgame_config.cpp
+@@ -331,6 +331,50 @@ void parse_players(const JsonValue &root, SubgameConfig &config) {
+     }
+ }
+ 
++// Optional "tree": [{"player": 0|1|-1, "winner": 0|1|-1, "contrib": [c0, c1], "next": [ids]}, ...].
++// Node 0 is the root; a child's id is larger than its parent's.
++std::vector<TreeNode> parse_tree(const JsonValue &root) {
++    const JsonValue *tree = root.get("tree");
++    if (!tree) {
++        return {};
++    }
++    if (tree->type != JsonValue::Type::Array) {
++        throw std::runtime_error("tree must be an array");
++    }
++    std::vector<TreeNode> nodes;
++    for (std::size_t i = 0; i < tree->array_value.size(); ++i) {
++        const JsonValue &entry = tree->array_value[i];
++        const JsonValue *player = entry.get("player");
++        const JsonValue *winner = entry.get("winner");
++        const JsonValue *contrib = entry.get("contrib");
++        const JsonValue *next = entry.get("next");
++        if (!player || !winner || !contrib || !next) {
++            throw std::runtime_error("tree nodes need player, winner, contrib and next");
++        }
++        std::vector<double> chips = read_number_array(*contrib, "contrib");
++        if (chips.size() != 2) {
++            throw std::runtime_error("contrib must have length 2");
++        }
++        TreeNode node;
++        node.player = static_cast<int>(player->number_value);
++        node.terminal_winner = static_cast<int>(winner->number_value);
++        node.contrib0 = static_cast<int>(chips[0]);
++        node.contrib1 = static_cast<int>(chips[1]);
++        for (double id : read_number_array(*next, "next")) {
++            if (id <= static_cast<double>(i) || id >= static_cast<double>(tree->array_value.size())) {
++                throw std::runtime_error("tree child ids must be larger than the parent's and in range");
++            }
++            node.next.push_back(static_cast<int>(id));
++        }
++        node.action_count = static_cast<int>(node.next.size());
++        if ((node.player < 0) != node.next.empty()) {
++            throw std::runtime_error("exactly the terminal tree nodes have no children");
++        }
++        nodes.push_back(node);
++    }
++    return nodes;
++}
++
+ int read_int_field(const JsonValue &root, const std::string &key, int fallback) {
+     const JsonValue *value = root.get(key);
+     if (!value) {
+@@ -385,5 +429,6 @@ SubgameConfig load_subgame_config(const std::string &path) {
+     config.include_all_in = read_bool_field(root, "include_all_in", config.include_all_in);
+     config.max_raises = read_int_field(root, "max_raises", config.max_raises);
+     parse_players(root, config);
++    config.tree = parse_tree(root);
+     return config;
+ }
+diff --git a/cpp/src/subgame_config.h b/cpp/src/subgame_config.h
+index dba1a08..82311ea 100644
+--- a/cpp/src/subgame_config.h
++++ b/cpp/src/subgame_config.h
+@@ -4,6 +4,8 @@
+ #include <string>
+ #include <vector>
+ 
++#include "river_game.h"
++
+ struct SubgamePlayerConfig {
+     std::vector<std::array<int, 2>> hands;
+     std::vector<double> weights;
+@@ -17,6 +19,7 @@ struct SubgameConfig {
+     bool include_all_in = true;
+     int max_raises = 1000;
+     std::array<SubgamePlayerConfig, 2> players;
++    std::vector<TreeNode> tree;
+ };
+ 
+ SubgameConfig load_subgame_config(const std::string &path);
