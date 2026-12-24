@@ -162,3 +162,45 @@ Cost of the flop strategy, % of the pot (out of position / in position), referen
   three-player network and 3-way turn solves as answers, which are far slower to make. That about
   14,000 turns were enough here makes it look more feasible than after the first check.
 * Other known gaps: 100bb only, no 4-bet pots, one bet size per street as `FLOP_TREE` has.
+
+## Three players (2026-12-24)
+
+Ruiqi: "做三人版" (make the three-player version). A cloud prototype, off by default, no live change.
+
+**Game.** 100bb, three players see the flop. `FLOP_TREE` for everybody: flop bet 33%, raise pot, one
+raise; turn bet 66%; river bet 75%. The network values the turns that three players see; when one has
+folded, the heads-up network (v2) takes over, whose tree is the same.
+
+**Training answers.** GTOpen's three-player solver needs about 50 s for such a turn on one core.
+`tools/multiway_cfr` (new, Rust, no dependencies) needs about 3 s. It keeps every combo. Its one
+approximation: how many pairs of opponents' hands share a card is worked out per group of
+equal hands and not per hand.
+
+**Pieces.**
+
+* `apai.solvers.multiway_cfr.MultiwayCfr`: Python side of that solver.
+* `apai.solvers.multiway_net.MultiTurnNet`, `MultiFlopNetSolve`: the network and the flop solver.
+* `scripts/multiway_net.py lines | gen | train`: three-way flops out of 3- and 4-handed preflop
+  solves; turns with made-up ranges, then turns out of flop solves with the first network.
+* `scripts/multiway_net_check.py`: the check below.
+
+### Check, written before any network was trained
+
+Four flops that are in no training data and that no earlier check used: Js8s4c, 8d8h4s, AhKd5h,
+Th6d4s. Three-handed, button opens, both blinds call (7.5bb pot, 97.5bb behind).
+
+A full three-way solve of this tree does not fit in the cloud's memory. The measure is therefore
+the **gain**: given the flop strategy of all three players, every way the flop can end with every
+turn card is solved to the river (30 iterations). Then: what could each player win by playing the
+flop differently, the other two unchanged, with best play afterwards? In percent of the pot, mean of
+the three players; an equilibrium flop has 0. This is stricter than the heads-up cost above in one way
+(it finds the best answer to the candidate) and looks at the flop only.
+
+Compared: the network; the hand checked down after the flop; and the search of phase 9
+(`MultiwaySolve`, no reads, its default 200 iterations) on the same flop tree.
+
+* The network passes if its mean gain over the four flops is **at most 1.0% of the pot** and lower than
+  the search's. (The heads-up bar was 0.5%; three-way solves of GTOpen itself were stopped at
+  0.5-0.8% in phase 9.)
+* If it passes, the next step is to connect it to the multiway agent, with reads, and to play the
+  phase 9 match against it. That is a separate question to Ruiqi, and so is any PC run.
