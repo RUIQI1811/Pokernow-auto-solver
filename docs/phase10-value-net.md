@@ -204,3 +204,30 @@ Compared: the network; the hand checked down after the flop; and the search of p
   0.5-0.8% in phase 9.)
 * If it passes, the next step is to connect it to the multiway agent, with reads, and to play the
   phase 9 match against it. That is a separate question to Ruiqi, and so is any PC run.
+
+### First round: 1.4%, not passed
+
+Training data: 4,950 turns with made-up ranges, 4,313 out of flop solves with the first network. Value
+error on held-out flops, percent of the pot: 3.0 (first network 4.0, checked down 16.1).
+
+Mean gain, percent of the pot (100 iterations of the flop solve):
+
+| Flop | network | phase 9 search | checked down |
+| --- | --- | --- | --- |
+| Js8s4c | 1.10 | 9.26 | 31.0 |
+| 8d8h4s | 1.49 | 10.52 | 25.9 |
+| AhKd5h | 1.75 | 8.06 | 25.7 |
+| Th6d4s | 1.28 | 10.97 | 29.4 |
+| **mean** | **1.40** | **9.70** | **28.0** |
+
+Where the rest comes from (two other flops, Qs7s3d and AcTd6h): about three quarters of the value error,
+weighted by how often it matters, is in the turns with **two** players left, which the heads-up network
+values. It never saw ranges that come out of a three-way flop. Another part (about 0.3%) is the flop
+solve itself: its own gap is 0.32% after 100 iterations and 0.14% after 200.
+
+### Second round, written before the run
+
+New data from flop solves with both networks, with the ends that matter coming up more often; the
+heads-up network gets its own copy trained on turns out of three-way flops (v2 stays as it is for
+heads-up). Then the same check and the same bar with 200 flop iterations, on four flops no three-player
+work has used and that are in no training data: Kh7d2c, 9h8h6c, 5c4h2d, Td8d6d.

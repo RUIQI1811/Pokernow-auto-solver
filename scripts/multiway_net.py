@@ -2,7 +2,8 @@
 
     lines  three-way flops of 3- and 4-handed 100bb preflop solves (needs gto-server) -> pickle
     gen    random three-way turns, solved to the river by tools/multiway_cfr -> npz shards;
-           with --net the ranges come from flop solves that use the current network
+           with --net the ranges come from flop solves that use the current network, and the turns
+           with one player gone go to <out>/pairs for the heads-up network (value_net.py train)
     train  fit MultiTurnNet to the shards
 
 Turn and river have FLOP_TREE's sizes, as for the heads-up network (scripts/value_net.py).
@@ -127,9 +128,10 @@ def made_up_spot(rng, lines) -> dict:
     }
 
 
-def policy_spots(rng, net_path: str, pair_path: str, bend: float, per_flop: int = 80):
-    """Turns reached in flop solves with the current network, at a random moment of the solve;
-    ``bend``: share of them with one line of play made attractive."""
+def policy_spots(rng, net_path: str, pair_path: str, bend: float, three: int, two: int):
+    """Turns reached in flop solves with the current networks, at a random moment of the solve.
+    ``bend``: share of them with one line of play made attractive. ``three``, ``two``: turns with
+    three and with two players left, per flop. Ends that matter more come up more often."""
     torch.set_num_threads(1)
     net, pair = load_multi(net_path), load_net(pair_path)
     queue: list[dict] = []
@@ -142,29 +144,33 @@ def policy_spots(rng, net_path: str, pair_path: str, bend: float, per_flop: int 
             s = MultiFlopNetSolve(
                 board, np.stack(line["ranges"]), line["pot"], line["stack"], net, pair, SHAPE
             )  # fmt: skip
-            put = np.array([s.nodes[i].put[0] for i in s.three])
-            odds = np.array([1 / (put == x).sum() for x in put])  # every level as often
+            goal = None
             if rng.random() < bend:
-                goal = int(rng.choice(s.three, p=odds / odds.sum()))
+                goal = int(rng.choice([*s.three, *s.pairs]))
                 s.bonus = {
                     (i, a): float(rng.uniform(-0.05, 0.35)) * line["pot"] for i, a in line_to(s.nodes, goal)
                 }
-                odds = odds * np.where(np.array(s.three) == goal, 6, 1)
-            for steps in (int(rng.integers(2, 10)), int(rng.integers(8, 30))):
+            for steps in (int(rng.integers(3, 12)), int(rng.integers(10, 30))):
                 s.run(steps)
-                for _ in range(per_flop // 8):
-                    k = int(rng.choice(len(s.three), p=odds / odds.sum()))
-                    t = int(rng.integers(len(board.turns)))
-                    full = np.zeros((3, N), np.float32)
-                    full[:, board.live] = s.last_reach[t, k].numpy()
-                    queue.append(
-                        {
-                            "board": [*flop, board.turns[t]],
-                            "ranges": list(full),
-                            "pot": line["pot"] + 3 * put[k],
-                            "stack": (line["stack"] - put[k]) * float(np.exp(rng.normal(0, 0.05))),
-                        }
-                    )
+                for ends, reach, count in ((s.three, s.last_reach, three), (s.pairs, s.last_pairs, two)):
+                    pots = np.array([line["pot"] + sum(s.nodes[i].put) for i in ends])
+                    often = reach.sum(-1).prod(-1).mean(0).double().numpy()
+                    odds = np.sqrt(often / often.sum() * pots / pots.sum()) + 0.01
+                    odds = odds * np.where(np.array(ends) == goal, 3, 1)
+                    for _ in range(count // 8):
+                        k = int(rng.choice(len(ends), p=odds / odds.sum()))
+                        t, n = int(rng.integers(len(board.turns))), s.nodes[ends[k]]
+                        full = np.zeros((3, N), np.float32)
+                        full[:, board.live] = reach[t, k].numpy()
+                        queue.append(
+                            {
+                                "board": [*flop, board.turns[t]],
+                                "ranges": list(full),
+                                "pot": line["pot"] + sum(n.put),
+                                "stack": (line["stack"] - max(n.put)) * float(np.exp(rng.normal(0, 0.05))),
+                                "live": n.live,
+                            }
+                        )
         rng.shuffle(queue)
 
     def draw(lines) -> dict:
@@ -186,7 +192,19 @@ def solve_spot(spot: dict, iterations: int) -> dict | None:
     w[w < 0.004] = 0
     if (w.sum(1) < 4).any():
         return None
-    s = MultiwayCfr(spot["board"], w, spot["pot"], spot["stack"], SHAPE).run(iterations)
+    live = spot.get("live", (True,) * 3)
+    s = MultiwayCfr(spot["board"], w, spot["pot"], spot["stack"], SHAPE, live=live).run(iterations)
+    if not all(live):  # a row for the heads-up network, as scripts/value_net.py writes them
+        a, b = (p for p in range(3) if live[p])
+        eq = s.equity()
+        return {
+            "board": np.array(spot["board"], np.uint8),
+            "spr": np.float32(spot["stack"] / spot["pot"]),
+            "weight": w[[a, b]].astype(np.float16),
+            "ev": (s.values()[[a, b]] / spot["pot"]).astype(np.float16),
+            "eq": np.stack([eq[a, b - a - 1], eq[b, 2 - (b - a)]]).astype(np.float16),
+            "features": np.round(turn_features(spot["board"]) * 255).astype(np.uint8),
+        }
     return {
         "board": np.array(spot["board"], np.uint8),
         "spr": np.float32(spot["stack"] / spot["pot"]),
@@ -204,20 +222,22 @@ def cmd_gen(args) -> None:
     rng = np.random.default_rng(args.seed)
     end = time.time() + args.minutes * 60
     lines = pickle.loads(Path(args.lines).read_bytes())
-    draw = policy_spots(rng, args.net, args.pair_net, args.bend) if args.net else None
-    rows, k = [], 0
+    draw = policy_spots(rng, args.net, args.pair_net, args.bend, args.three, args.two) if args.net else None
+    rows, k = {2: [], 3: []}, 0
     while time.time() < end:
         spot = draw(lines) if draw else made_up_spot(rng, lines)
-        spot["check"] = len(rows) % 25 == 0  # the gap costs two more passes
+        kind = sum(spot.get("live", (1, 1, 1)))
+        spot["check"] = len(rows[kind]) % 25 == 0  # the gap costs two more passes
         row = solve_spot(spot, args.iterations)
         if row is None:
             continue
-        rows.append(row)
-        if len(rows) == args.shard:
-            write_shard(out, f"{args.tag}-{args.seed}-{k:04d}", rows)
-            gap = np.nanmean([r["gap"] for r in rows])
-            print(k, time.strftime("%H:%M:%S"), f"gap {gap:.2f}% pot", flush=True)
-            rows, k = [], k + 1
+        rows[kind].append(row)
+        if len(rows[kind]) == args.shard:
+            folder = out if kind == 3 else out / "pairs"
+            folder.mkdir(exist_ok=True)
+            write_shard(folder, f"{args.tag}-{args.seed}-{k:04d}", rows[kind])
+            print(k, time.strftime("%H:%M:%S"), f"{kind} players", flush=True)
+            rows[kind], k = [], k + 1
 
 
 # ------------------------------------------------------------------ training
@@ -333,6 +353,8 @@ def main() -> None:
     g.add_argument("--net", help="take the ranges from flop solves with this network")
     g.add_argument("--pair-net", help="the heads-up network, needed with --net")
     g.add_argument("--bend", type=float, default=0.7, help="share of those solves with a line favoured")
+    g.add_argument("--three", type=int, default=64, help="with --net: three-player turns per flop")
+    g.add_argument("--two", type=int, default=240, help="with --net: turns with one player gone, per flop")
     g.set_defaults(run=cmd_gen)
     t = sub.add_parser("train")
     t.add_argument("data", nargs="+")

@@ -188,7 +188,9 @@ class MultiFlopNetSolve:
         with torch.no_grad():
             self.texture = board.features[:, :, HIST + 7 :].amax(1)
             self.embedded = [n.embed(board.features) if n is not None else None for n in (net, pair_net)]
-        self.last_reach: torch.Tensor | None = None  # [turn, three-way leaf, 3, hand]
+        # the ranges at the last iteration: [turn, three-way leaf, 3, hand], and with one player gone
+        self.last_reach: torch.Tensor | None = None
+        self.last_pairs: torch.Tensor | None = None
 
     def _money(self, leaves: list[int]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Pot, chips put in ([leaf, 3]) and stack-to-pot ratio."""
@@ -227,6 +229,7 @@ class MultiFlopNetSolve:
         if self.pairs:
             pot, put, spr = self._money(self.pairs)
             full = torch.stack([reach[i] for i in self.pairs])[None] * on
+            self.last_pairs = full
             left_all = (full.flatten(1, 2) @ self.b.compat).view_as(full) * on
             mass = dealt(full, left_all, self.has)
             seats = self.pair_seats[None, :, :, None].expand(turns, -1, -1, full.shape[-1])
