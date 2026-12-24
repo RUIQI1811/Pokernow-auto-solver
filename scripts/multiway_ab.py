@@ -8,7 +8,10 @@ identical in both arms. When two players see the flop the hand is finished by th
 fallback instead of a solve: it is the same in both arms and never counted.
 ``--reads N`` adds a third arm, the search with a read on every opponent (live trust settings):
 the reads come from N hands played with the rule beforehand and then stay as they are.
+``--no-plain`` leaves the search without reads out.
 Writes one line per deck to <out>; --report only prints the summary of existing files.
+``--hands N`` plays until N multiway hands instead of for --minutes, and ``--resume`` goes on
+after the decks that are already in <out>. Agent counters are of the last start only, in <out>.stats.json.
 """
 
 from __future__ import annotations
@@ -46,6 +49,20 @@ class _WithReads(_SkipHeadsUp, RingOffsetGtoAgent):
     pass
 
 
+def saved_decks(path: Path) -> list[dict]:
+    """The decks in a result file; a line cut off by a crash is dropped from it."""
+    if not path.exists():
+        return []
+    decks = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            decks.append(json.loads(line))
+        except ValueError:
+            break
+    path.write_text("".join(json.dumps(d) + "\n" for d in decks), encoding="utf-8")
+    return decks
+
+
 def report(files: list[Path]) -> None:
     """Differences between arms in bb per multiway hand; the error is over decks."""
     rows = [(f.stem, [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]) for f in files]
@@ -55,14 +72,17 @@ def report(files: list[Path]) -> None:
         if len(hands) < 2:
             continue
         print(f"{name}: {len(hands)} multiway hands")
-        pairs = [("search", "rule")]
-        if all("reads" in h for h in hands):
-            pairs += [("reads", "rule"), ("reads", "search")]
+        arms = [a for a in ("search", "reads") if all(a in h for h in hands)]
+        pairs = [(a, "rule") for a in arms] + ([("reads", "search")] if len(arms) == 2 else [])
         for x, y in pairs:
             diffs = [sum(h[x] - h[y] for h in d["hands"]) / 2 for d in decks]
             mean = sum(diffs) / len(diffs)
             sd = math.sqrt(sum((v - mean) ** 2 for v in diffs) * len(diffs) / (len(diffs) - 1))
-            print(f"  {x} - {y}: {sum(diffs) / len(hands):+.2f} ± {1.96 * sd / len(hands):.2f} bb each")
+            dealt = sum(d.get("dealt", 0) for d in decks)
+            per_100 = f", {100 * sum(diffs) / dealt:+.1f} bb/100 over all hands" if dealt else ""
+            print(
+                f"  {x} - {y}: {sum(diffs) / len(hands):+.2f} ± {1.96 * sd / len(hands):.2f} bb each{per_100}"
+            )
 
 
 def main() -> None:
@@ -73,6 +93,11 @@ def main() -> None:
     ap.add_argument("--minutes", type=float, default=25)
     ap.add_argument("--iters", type=int, default=150)
     ap.add_argument("--reads", type=int, default=0, metavar="N", help="also search with reads from N hands")
+    ap.add_argument("--no-plain", action="store_true", help="leave out the search without reads")
+    ap.add_argument("--hands", type=int, default=0, help="stop at this many multiway hands, not by time")
+    ap.add_argument("--turn-iters", type=int, default=60, help="solves once two players are left")
+    ap.add_argument("--river-iters", type=int, default=100)
+    ap.add_argument("--resume", action="store_true")
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--out", type=Path, default=Path("experiments/multiway_ab.jsonl"))
     ap.add_argument("--report", type=Path, nargs="+", help="only summarize these files")
@@ -81,17 +106,27 @@ def main() -> None:
         report(args.report)
         return
 
+    if args.no_plain and not args.reads:
+        ap.error("--no-plain needs --reads")
     bots = args.bots.split(",")
     n = len(bots) + 1
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with GTOpenServer(threads=args.threads) as client, args.out.open("w", encoding="utf-8") as out:
+    done = saved_decks(args.out) if args.resume else []
+    found = sum(len(d["hands"]) for d in done)
+    if args.hands and found >= args.hands:
+        report([args.out])
+        return
+    mode = "a" if args.resume else "w"
+    with GTOpenServer(threads=args.threads) as client, args.out.open(mode, encoding="utf-8") as out:
         preflop = LazyPreflop.load(client, args.preflop)
-        common = dict(name="hero", iterations={Street.TURN: 60, Street.RIVER: 100}, target_exploit_pct=1.0)
+        later = {Street.TURN: args.turn_iters, Street.RIVER: args.river_iters}
+        common = dict(name="hero", iterations=later, target_exploit_pct=1.0)
         rule = _MultiwayOnly(client, preflop, **common)
-        search = _MultiwayOnly(
-            client, preflop, multiway_search=True, multiway_iterations=args.iters, **common
-        )
-        arms = {"search": search}
+        arms = {}
+        if not args.no_plain:
+            arms["search"] = _MultiwayOnly(
+                client, preflop, multiway_search=True, multiway_iterations=args.iters, **common
+            )
         if args.reads:
             # the live settings of scripts/ring_vs_bots.py --hero offset
             arms["reads"] = _WithReads(
@@ -125,8 +160,8 @@ def main() -> None:
 
         for k in range(args.reads):  # decks far from those of the comparison
             arms["reads"].observe(play(rule, 500_000 + k // n, k % n))
-        start, deck = time.monotonic(), 0
-        while time.monotonic() - start < 60 * args.minutes:
+        start, deck = time.monotonic(), len(done)
+        while found < args.hands if args.hands else time.monotonic() - start < 60 * args.minutes:
             hands = []
             for rotation in range(n):
                 before = rule.stats["multiway_decisions"]
@@ -134,9 +169,12 @@ def main() -> None:
                 if rule.stats["multiway_decisions"] > before:
                     row = {"rotation": rotation, "rule": chips}
                     hands.append(row | {k: won(play(arm, deck, rotation)) for k, arm in arms.items()})
-            out.write(json.dumps({"deck": deck, "hands": hands}) + "\n")
+            out.write(json.dumps({"deck": deck, "dealt": n, "hands": hands}) + "\n")
             out.flush()
             deck += 1
+            found += len(hands)
+        stats = {name: dict(arm.stats) for name, arm in arms.items()}
+        args.out.with_suffix(".stats.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
         for name, arm in arms.items():
             keep = ("mw_", "offset_", "fallback")
             print(name, {k: round(v, 1) for k, v in sorted(arm.stats.items()) if k.startswith(keep)})

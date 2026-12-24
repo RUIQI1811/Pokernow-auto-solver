@@ -228,21 +228,36 @@ before that run.
 bets in multiway pots are within a few points of people's; the v2 bots fold 11-39 points too little.
 That commit merges into this branch without conflicts. All arms use its `human_v3.json` unchanged.
 
-**On hold** until the three-player value network (PR #20) has been tested again. If it passes: three
-arms on the same cards, the rule, the search with reads, and the network with reads. If not: the
-rule and the search with reads.
+The three-player value network (PR #20) was to be a third arm if it passed its own check. It did not
+(1.19% of the pot against a bar of 1.0%), so the match is the search with reads against the current rule.
 
-**Draft of the match, to be fixed before the run.** Tables, the leakiest first as Ruiqi asked:
+### Match on the v3 bots (written before the run; needs Ruiqi's go for the PC)
 
-* soft: station, maniac, passive, nit, station
-* mixed: tag, lag, nit, station, maniac
-* hard: tag, tag, lag, lag, nit
+Only 2-4% of the hands are pots where the hero and two others see the flop (360 hands per table,
+`tag_v3` in the hero's seat). A 500-deck match would hold roughly 260 of them, fewer than the 658 of the second
+cloud run, whose interval was ±3.1 bb. So only the multiway hands are compared:
 
-A quick count (360 hands per table, `tag_v3` in the hero's seat): only 2-4% of the hands are pots where the hero
-and two others see the flop. The 500-deck match above would hold roughly 260 of them, fewer than the
-658 of the second cloud run, whose interval was ±3.1 bb per multiway hand. So the comparison
-should play the multiway hands only (`multiway_ab.py`), at least 1,500 of them, with the full
-match as a check for crashes and decision time.
+* `multiway_ab.py --preflop ring6-100bb --reads 500 --no-plain --iters 200 --turn-iters 200
+  --river-iters 300 --seed 0 --hands 1000`, per table. Every hand is played with the rule; those in which the
+  rule made a multiway decision are played again with the search and reads, same cards. Reads: 500 hands
+  beforehand, then frozen. Pots of four or more count too, and are the same in both arms at first,
+  because the search only takes three players.
+* Six seats, 100bb. Tables, the leakiest first as Ruiqi asked: **soft** station, maniac, passive, nit, station;
+  **mixed** tag, lag, nit, station, maniac; **hard** tag, tag, lag, lag, nit (all `_v3`).
+* 3,000 multiway hands in all; played to the end, whatever the numbers look like on the way.
+* **Passes if** reads − rule, pooled over the three tables, has a 95% interval **above 0**, there is no
+  crash, and the mean decision takes at most 10 s. The usual rule (mean above 0, lower bound at least −20 bb/100)
+  is no test here: with so few multiway hands almost any result would keep that lower bound. If the mean is above 0 but the
+  interval is not, it is not adopted.
+* Also reported: every table, bb/100 over all hands, the slowest decision, and how much of the
+  result hangs on the ten largest hands (v3 folds too little to 3-way overbets, which the search could milk).
+* Then 50 decks per table of the whole game (`ring_vs_bots.py --hero offset --multiway-search`), only to
+  see that nothing breaks and how long decisions take.
+* Passing does not put it live; that is a separate question to Ruiqi.
+
+Code on the PC: this branch merged with 891cf63 (PR #16), in the worktree `multiway`. Task
+`apai-multiway-v3`, after the raise-reads and human-bots runs. A cloud trial with both
+kinds of tables (4 seats, seed 900, 28 hands) ran without errors, including a restart; it says nothing about the result.
 
 ### Against the Pluribus copy (written before the run, not started)
 
