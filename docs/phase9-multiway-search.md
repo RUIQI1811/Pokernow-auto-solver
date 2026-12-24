@@ -231,7 +231,7 @@ That commit merges into this branch without conflicts. All arms use its `human_v
 The three-player value network (PR #20) was to be a third arm if it passed its own check. It did not
 (1.19% of the pot against a bar of 1.0%), so the match is the search with reads against the current rule.
 
-### Match on the v3 bots (written before the run; needs Ruiqi's go for the PC)
+### Match on the v3 bots (written beforehand; not played yet)
 
 Only 2-4% of the hands are pots where the hero and two others see the flop (360 hands per table,
 `tag_v3` in the hero's seat). A 500-deck match would hold roughly 260 of them, fewer than the 658 of the second
@@ -259,11 +259,29 @@ Code on the PC: this branch merged with 891cf63 (PR #16), in the worktree `multi
 `apai-multiway-v3`, after the raise-reads and human-bots runs. A cloud trial with both
 kinds of tables (4 seats, seed 900, 28 hands) ran without errors, including a restart; it says nothing about the result.
 
+### Speed in real hands (2026-12-24, about 13:10 PC time)
+
+Ruiqi: not so many hands, this is mainly a speed test. So instead of the match above, 50 multiway
+hands per table (same script, seed 0; this branch at 1fe1fe6 merged with 891cf63), all three tables at once,
+with two raise-reads runs on the same GPU. It took under 4 minutes, no crash.
+
+| Table | decisions | seconds in all | slowest decision | solves flop / turn / river | seconds per solve |
+| --- | --- | --- | --- | --- | --- |
+| soft | 178 | 207 | 4.8 | 46 / 19 / 9 | 2.7 |
+| mixed | 169 | 188 | 4.5 | 43 / 19 / 4 | 2.7 |
+| hard | 182 | 208 | 4.1 | 54 / 22 / 9 | 2.4 |
+
+* Fast enough: every decision under 5 s, reads included.
+* In 22 of the 150 hands the search gave up at once because four or more saw the flop; the rule played them.
+* Reads − rule: +2.03 ± 3.46 bb per multiway hand. Too few hands to say anything about strength.
+* At this speed the full 3,000 hands would take about 80 minutes. **Not run**: Ruiqi has not asked for it. These 150
+  results have been seen, so a full match should use another seed (1).
+
 ### Against the Pluribus copy (written before the run, not started)
 
 A second, stronger opponent for later: the multiway search against five Sharingan
-([the bot](sparring-sharingan.md)). We expect to lose to it; the question is whether the search loses less than
-the rule does.
+([the bot](sparring-sharingan.md)). The live settings broke even with it (+1.6 ± 29 bb/100);
+the question is whether the search does better than the rule.
 
 * **M5** = `--hero offset --multiway-search`, everything else as in **R5** (`--hero offset`), which has
   already played: 1000 decks × 6 seats, 100bb, seed 0, B-local without search. Same cards, so M5 − R5
