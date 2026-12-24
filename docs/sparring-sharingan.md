@@ -169,6 +169,20 @@ of change is worth more than 4 bb/100. The gap is not concentrated in the early 
 quarter of the run contributes −5.3 ±11.9 and the second half −5.2 ±14.3. This finds no specific
 fault in the reads; the interval is wide because few hands differ and those are big pots.
 
+**Are the reads here only noise?** (Ruiqi's question, 2026-12-25; also after the result.) The five
+seats are the same program, so any difference between their five reads is luck. In R5 those
+differences are no larger than chance (chi-square per degree of freedom 0.85 after 1000 hands, 0.63
+after 6000), but one read can still be far off early: after 1000 hands the read of "caller folds to
+a turn bet" ranged from 32% to 70% over the five. Pooled over the five and compared with our own
+plain GTO in the same kind of spot (G5; multiway pots included, not the same hands or bet sizes):
+
+* folding to a bet is close to ours (as preflop caller 51% against 53%, gap −2 ±4 points);
+* betting is not: as the preflop raiser it bets 46% of its chances against our 59% (−13 ±4), and
+  as the caller 14% against 20% (−6 ±2). The gap is the same after 1000 and 6000 hands.
+
+So part of what the reads act on is noise and part is a real difference in style. A real difference
+is not necessarily a mistake that can be exploited, and this match shows no gain from it.
+
 **Decision**: nothing live changes. No further match is planned here; Sharingan stays available as
 a strong sparring partner. The limits listed above apply: this is one opponent program copied
 five times, and one seed.
