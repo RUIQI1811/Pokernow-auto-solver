@@ -200,7 +200,20 @@ The solver was then made faster without changing the method: hands are ranked by
 function directly and the inner sums do less work. In the cloud, old against new, back to back:
 flop 6.3 s to 3.1 s, flop with reads 7.6 s to 4.2 s, river 2.9 s to 2.0 s. The flop and turn
 strategies are the same to five decimals. On the river 0.4-1.1% of the play differs, as much as from rounding
-alone (moving the range weights by one millionth changes 1.5%). The 5 s limit stays. **A second
-speed test on the PC needs Ruiqi's go.**
+alone (moving the range weights by one millionth changes 1.5%). The 5 s limit stays.
+
+### Speed test, second try (2026-12-23, about 23:25 PC time, 73d6d70): passed
+
+Ruiqi's choice: test again, and play the match after everything already queued. Run once:
+
+| Street | seconds per solve | worst |
+| --- | --- | --- |
+| flop | 2.7, 2.2, 2.4, 2.5, 2.6 | 2.7 |
+| turn | 2.5, 2.7, 2.4, 2.8, 2.7 | **2.8** |
+| river | 2.7, 2.6, 2.0, 2.3, 2.4 | 2.7 |
+
+Two heads-up matches and another project were running on the PC at the time. The probe solves without reads;
+reads add about a third to a flop in the cloud, and the match's own 10 s limit covers that. The match
+(L6 against M6, as planned above) waits for the runs already on the PC.
 
 If it passes, putting it live is a separate question to Ruiqi.
