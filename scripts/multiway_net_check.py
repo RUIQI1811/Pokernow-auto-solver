@@ -57,6 +57,14 @@ def solve_end(job: dict) -> tuple[int, int, np.ndarray]:
     return job["leaf"], job["turn"], s.values(True)
 
 
+def _name(nodes, i: int) -> str:
+    """The line that leads to a node: "check bet call" ..."""
+    for j, n in enumerate(nodes):
+        if i in n.children:
+            return f"{_name(nodes, j)} {n.names[n.children.index(i)]}".strip()
+    return ""
+
+
 def judge(solve: MultiFlopNetSolve, strategy: dict[int, torch.Tensor], flop: list[str], pool, args) -> dict:
     """What each player could gain on the flop against ``strategy`` ([action, hand] per node)."""
     b = solve.b
@@ -65,6 +73,7 @@ def judge(solve: MultiFlopNetSolve, strategy: dict[int, torch.Tensor], flop: lis
     place[b.live] = np.arange(len(b.live))
     twins = [torch.from_numpy(place[m[b.live]]) for _, m in maps]
     strategy = {i: torch.stack([s[:, t] for t in twins]).mean(0) for i, s in strategy.items()}
+    clean = strategy
     strategy = {i: (1 - SLIP * len(s)) * s + SLIP for i, s in strategy.items()}
     leaves = [i for i, n in enumerate(solve.nodes) if n.kind == "leaf"]
     turns = {min(int(m[0][t]) for m in maps) for t in b.turns}
@@ -110,25 +119,38 @@ def judge(solve: MultiFlopNetSolve, strategy: dict[int, torch.Tensor], flop: lis
     reach, value = solve.sweep(lambda i: strategy[i])
     mass = solve._mass(solve.range) * solve.range
     total = mass.sum(1)
-    gain, ev = [], []
+    gain, slipless, ev, where = [], [], [], {}
     for p in range(3):
         best = {}
+        own = {0: solve.range[p]}  # his own chance to get to a node, without slips
+        for i, n in enumerate(solve.nodes):
+            for a, c in enumerate(n.children):
+                own[c] = own[i] * clean[i][a] if n.player == p else own[i]
+        lost = 0.0
         for i in reversed(range(len(solve.nodes))):
             n = solve.nodes[i]
             if n.kind != "action":
                 best[i] = value[i][p]
             elif n.player == p:
-                best[i] = torch.stack([best[c] for c in n.children]).amax(0)
+                each = torch.stack([best[c] for c in n.children])
+                best[i] = each.amax(0)
+                miss = float(((best[i] - (clean[i] * each).sum(0)) * own[i]).sum() / total[p])
+                where[_name(solve.nodes, i)] = round(miss / solve.pot * 100, 3)
+                lost += miss
             else:
                 best[i] = sum(best[c] for c in n.children)
         now = value[0][p]
         gain.append(float(((best[0] - now) * solve.range[p]).sum() / total[p]) / solve.pot * 100)
+        slipless.append(lost / solve.pot * 100)
         ev.append(float((now * solve.range[p]).sum() / total[p]) / solve.pot * 100)
     root = strategy[0]
     w = solve.range[0] / solve.range[0].sum()
     return {
         "gain_pct_pot": [round(x, 3) for x in gain],
         "mean": round(float(np.mean(gain)), 3),
+        # the same without what the forced slips (SLIP) of the player himself cost
+        "mean_without_slips": round(float(np.mean(slipless)), 3),
+        "worst_decisions": dict(sorted(where.items(), key=lambda x: -x[1])[:6]),
         "ev_pct_pot": [round(x, 2) for x in ev],
         "first_player_bets": round(float(root[1] @ w), 3),
     }

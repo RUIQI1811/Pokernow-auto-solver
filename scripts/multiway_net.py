@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import pickle
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -126,7 +127,7 @@ def made_up_spot(rng, lines) -> dict:
     }
 
 
-def policy_spots(rng, net_path: str, pair_path: str, bend: float, per_flop: int = 40):
+def policy_spots(rng, net_path: str, pair_path: str, bend: float, per_flop: int = 80):
     """Turns reached in flop solves with the current network, at a random moment of the solve;
     ``bend``: share of them with one line of play made attractive."""
     torch.set_num_threads(1)
@@ -237,6 +238,18 @@ class Data:
     def __len__(self) -> int:
         return len(self.x["spr"])
 
+    def split(self, held: int) -> tuple[np.ndarray, np.ndarray]:
+        """(held out, to train on). Whole flops are held out: turns out of one flop solve are alike."""
+        order = np.random.default_rng(1).permutation(len(self))
+        flops = [flop_key(tuple(self.x["board"][i][:3])) for i in order]
+        size, out = Counter(flops), set()
+        for f in flops:
+            if sum(size[x] for x in out) >= held:
+                break
+            out.add(f)
+        inside = np.array([f in out for f in flops])
+        return order[inside], order[~inside]
+
     def batch(self, idx: np.ndarray):
         get = lambda k: torch.from_numpy(self.x[k][idx].astype(np.float32))  # noqa: E731
         w, ev = get("weight"), get("ev")
@@ -264,8 +277,7 @@ def cmd_train(args) -> None:
     torch.manual_seed(0)
     torch.set_num_threads(args.threads)
     data = Data(args.data)
-    order = np.random.default_rng(1).permutation(len(data))
-    held, order = order[: args.held], order[args.held :]
+    held, order = data.split(args.held)
     if args.limit:
         order = order[: args.limit]
     print(f"{len(data)} turns, {len(order)} to train on", flush=True)
