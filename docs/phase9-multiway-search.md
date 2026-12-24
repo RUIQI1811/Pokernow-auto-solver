@@ -223,6 +223,27 @@ human hands and so far only knows heads-up play. The match against the v2 bots a
 queue; the same two arms and the same rule will be used against v3, with the lineups written here
 before that run.
 
+**State of v3** (2026-12-24): six styles that play at 3-9 seats, commit 891cf63 of PR #16
+(docs/phase11-human-bots.md there). On hands from two poker rooms that the fit never saw, their folds to
+bets in multiway pots are within a few points of people's; the v2 bots fold 11-39 points too little.
+That commit merges into this branch without conflicts. All arms use its `human_v3.json` unchanged.
+
+**On hold** until the three-player value network (PR #20) has been tested again. If it passes: three
+arms on the same cards, the rule, the search with reads, and the network with reads. If not: the
+rule and the search with reads.
+
+**Draft of the match, to be fixed before the run.** Tables, the leakiest first as Ruiqi asked:
+
+* soft: station, maniac, passive, nit, station
+* mixed: tag, lag, nit, station, maniac
+* hard: tag, tag, lag, lag, nit
+
+A quick count (360 hands per table, `tag_v3` in the hero's seat): only 2-4% of the hands are pots where the hero
+and two others see the flop. The 500-deck match above would hold roughly 260 of them, fewer than the
+658 of the second cloud run, whose interval was ±3.1 bb per multiway hand. So the comparison
+should play the multiway hands only (`multiway_ab.py`), at least 1,500 of them, with the full
+match as a check for crashes and decision time.
+
 ### Against the Pluribus copy (written before the run, not started)
 
 A second, stronger opponent for later: the multiway search against five Sharingan
