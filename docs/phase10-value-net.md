@@ -231,3 +231,45 @@ New data from flop solves with both networks, with the ends that matter coming u
 heads-up network gets its own copy trained on turns out of three-way flops (v2 stays as it is for
 heads-up). Then the same check and the same bar with 200 flop iterations, on four flops no three-player
 work has used and that are in no training data: Kh7d2c, 9h8h6c, 5c4h2d, Td8d6d.
+
+### Second round: 1.19%, not passed
+
+12,500 three-player turns in all (3,100 new) and 11,800 two-player turns for the copy of the heads-up
+network. Value error on held-out flops: 2.7% of the pot with three players left, 2.5% with two. None of
+the four flops, in any suits, is in the training data.
+
+Mean gain, percent of the pot:
+
+| Flop | network | phase 9 search |
+| --- | --- | --- |
+| Kh7d2c | 0.82 | 6.41 |
+| 9h8h6c | 1.32 | 6.10 |
+| 5c4h2d | 1.18 | 9.16 |
+| Td8d6d | 1.44 | 6.84 |
+| **mean** | **1.19** | **7.13** |
+
+The network is far closer to an equilibrium flop than the search on all eight flops of both rounds, but
+it **misses the 1.0% bar both times**, and the bar stays as written. The work stops here: no third round,
+no agent uses it, live unchanged. The rounds used different flops and different iteration counts, so
+1.40 to 1.19 does not measure what the new data alone gave.
+
+Speed: 27-33 s for 100 flop iterations on 4 cloud cores, so about a minute for the 200 used here
+(the search: 2-4 s). That is over the 10 s per decision of a match without a GPU, and the GPU time was
+not measured.
+
+### What a match would still need
+
+Not planned after this result; written down in case it is picked up.
+
+* **Reads.** Hold an opponent to his fold / passive / aggressive shares at his flop decisions, as
+  `MultiwaySolve._fit_lock` of phase 9 does. That fit needs the values and reaches of a node, and the flop
+  solver here has both, so it is a port plus tests. It would only cover the flop: the networks assume
+  equilibrium play on the turn and river, so a player who calls too much there is not exploited in the
+  flop solve. The phase 9 search does use reads for the rest of the hand. Curing that means giving the
+  networks the read as an input and new training data, which is as much work as this whole prototype.
+* **Three-player turns and rivers.** Either the phase 9 search, which is there and has reads, or the
+  solver in `tools/multiway_cfr` (about 3 s per turn on one core). The latter needs a Windows build, not
+  tried, and can lock whole strategies on the first street only, so the same fit has to be added.
+* **Speed** on the PC's GPU, first of all: if 200 iterations do not fit in 10 s, the rest is moot.
+* Pots with four or more players stay with the current rule. Stacks other than 100bb were trained only
+  as far as the turns above cover them.
