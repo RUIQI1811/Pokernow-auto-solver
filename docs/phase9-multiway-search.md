@@ -302,7 +302,9 @@ Ruiqi's go ("开"). As written above, with seed 1 and without waiting for the ot
 What it does not show: the bots never adapt, and people may. And the reads came from 500 hands on every opponent. **At the start of a
 real game there are none**, and in the cloud the search without reads lost a little to the rule (old bots).
 
-### New opponents (written before the run; needs Ruiqi's go)
+### New opponents (written before the run)
+
+Ruiqi's go: 2026-12-24, 15:42 PC time ("先补测，再决定").
 
 The same three tables and 1,000 multiway hands each, seed 2, `--reads 100` and without `--no-plain`: the search with reads from 100
 hands and the search without reads, both against the rule. An arm counts as good if its pooled interval is above 0.
@@ -310,6 +312,9 @@ hands and the search without reads, both against the rule. An arm counts as good
 * Both good: the search can be used from the first hand.
 * Only the 100-hand reads good: used once every opponent in the pot has been seen for 100 hands, before that the rule.
 * Neither: only from 500 hands.
+
+Played to the end, whatever the numbers look like on the way; the full games are not repeated. As before, a crash or a mean decision
+over 10 s fails the arm. Results in `experiments\multiway-v3-new`.
 
 Either way it goes live only if Ruiqi says so, with a switch to turn it off.
 
