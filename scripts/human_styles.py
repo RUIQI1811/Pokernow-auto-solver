@@ -1,13 +1,14 @@
-"""Measure how people play heads-up and sort them into the six styles of the ``_v3`` bots.
+"""Measure how people play and sort them into the six styles of the ``_v3`` bots.
 
-Reads the heads-up hands of ``.phhs`` files (HandHQ hands of doi:10.5281/zenodo.10796885), sorts every
+Reads the hands of ``.phhs`` files (HandHQ hands of doi:10.5281/zenodo.10796885), sorts every
 player with enough hands into a style by how loose and how aggressive he is compared with the
 others, and writes one :class:`~apai.modeling.human_style.StyleTally` per style, sums only, no names:
 
     python scripts/human_styles.py hu/*.phhs --out human_styles.json
 
 ``--players N`` also writes the N players with the most hands one by one, as ``p01``, ``p02`` and so on
-with the style nearest to each, their hands split in two halves to test a fit on the other half.
+with the style nearest to each, their hands split in two halves to test a fit on the other half. ``--seats 6`` reads the hands dealt to
+six players instead of the heads-up ones.
 """
 
 from __future__ import annotations
@@ -21,17 +22,18 @@ from pathlib import Path
 
 import numpy as np
 
-from apai.data.phh import read_heads_up
+from apai.core.types import HandHistory
+from apai.data.phh import read_hands
 from apai.features.roles import role_actions
-from apai.modeling.human_style import StyleTally
+from apai.modeling.human_style import StyleTally, decisions
 
 STREETS = ("flop", "turn", "river")
 ROLES = ("aggressor", "caller", "limped")
 FACING = [(s, r, "facing_bet") for s in STREETS for r in ROLES]
 # name: (situations, counted labels: 0 fold, 1 check or call, 2 bet or raise)
 FEATURES = {
-    "vpip": ([("preflop", "preflop", "open")], (1, 2)),
-    "open": ([("preflop", "preflop", "open")], (2,)),
+    "vpip": ([("preflop", "preflop", s) for s in ("open", "vs_limp")], (1, 2)),
+    "open": ([("preflop", "preflop", s) for s in ("open", "vs_limp")], (2,)),
     "bb_fold": ([("preflop", "preflop", "vs_open")], (0,)),
     "3bet": ([("preflop", "preflop", "vs_open")], (2,)),
     "fold_3bet": ([("preflop", "preflop", "vs_3bet")], (0,)),
@@ -77,37 +79,47 @@ def style(loose: float, active: float) -> str | None:
     return None
 
 
-def hands(path: str, part: int, parts: int, depth: tuple[float, float]):
+def hands(path: str, seats: int, part: int, parts: int):
     with open(path, encoding="utf-8") as fh:
-        for h in read_heads_up(fh, part, parts):
-            if depth[0] <= min(h.starting_stacks) / h.big_blind <= depth[1]:
-                yield h
+        yield from read_hands(fh, seats, part, parts)
+
+
+def deep(h: HandHistory, depth: tuple[float, float]) -> list[int]:
+    """Seats whose stack is in range: the effective stack heads-up, else their own."""
+    stacks = [min(h.starting_stacks)] * 2 if h.n_players == 2 else h.starting_stacks
+    return [s for s, x in enumerate(stacks) if depth[0] <= x / h.big_blind <= depth[1]]
 
 
 def count_players(job: tuple) -> dict[str, dict]:
-    path, part, parts, depth = job
+    path, seats, part, parts, depth = job
     out: dict[str, dict] = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     room = Path(path).stem
-    for h in hands(path, part, parts, depth):
-        for p in h.players:
+    for h in hands(path, seats, part, parts):
+        names = {h.players[s] for s in deep(h, depth)}
+        for p in names:
             out[f"{room}:{p}"]["hands"][0] += 1
-        for r in role_actions(h):
-            out[f"{room}:{r.player}"][r.street, r.role, r.situation][r.label] += 1
+        for r in role_actions(h) if names else ():
+            if r.player in names:
+                out[f"{room}:{r.player}"][r.street, r.role, r.situation][r.label] += 1
     return {p: dict(v) for p, v in out.items()}
 
 
 def tally_groups(job: tuple) -> dict[str, StyleTally]:
     """Tallies by group. ``groups`` names the groups of a player; one ending in ``|`` is split in two halves."""
-    path, part, parts, depth, groups, strength_every = job
+    path, seats, part, parts, depth, groups, strength_every = job
     out = defaultdict(StyleTally)
     room, rng = Path(path).stem, random.Random(part)
-    for i, h in enumerate(hands(path, part, parts, depth)):
-        for seat, p in enumerate(h.players):
-            for g in groups.get(f"{room}:{p}", ()):
-                if g.endswith("|"):
-                    out[g + "ab"[i % 2]].observe(h, seat, rng)
-                else:
-                    out[g].observe(h, seat, rng, strength=i % strength_every == 0)
+    for i, h in enumerate(hands(path, seats, part, parts)):
+        known = [(s, g) for s in deep(h, depth) for g in groups.get(f"{room}:{h.players[s]}", ())]
+        if not known:
+            continue
+        done = decisions(h)
+        for seat, g in known:
+            mine = [d for d in done if d.seat == seat]
+            if g.endswith("|"):
+                out[g + "ab"[i % 2]].add(mine, h, seat, rng)
+            else:
+                out[g].add(mine, h, seat, rng, strength=i % strength_every == 0)
     return dict(out)
 
 
@@ -131,6 +143,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--seats", type=int, default=2, help="hands dealt to this many players")
     ap.add_argument("--min-hands", type=int, default=300, help="per player, to be given a style")
     ap.add_argument("--depth", type=float, nargs=2, default=(70, 160), help="effective stack, bb")
     ap.add_argument("--strength-every", type=int, default=2, help="rate shown cards in 1 of N hands")
@@ -139,7 +152,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
     parts = 4
-    jobs = [(f, k, parts, tuple(args.depth)) for f in args.files for k in range(parts)]
+    jobs = [(f, args.seats, k, parts, tuple(args.depth)) for f in args.files for k in range(parts)]
     jobs.sort(key=lambda j: -Path(j[0]).stat().st_size)
     with Pool(args.workers) as pool:
         players: dict[str, dict] = {}

@@ -5,7 +5,7 @@ import pytest
 from apai.agents import make_agent
 from apai.agents.human_like import HumanAgent, human_styles
 from apai.core.types import ActionKind, Street
-from apai.data.phh import read_heads_up
+from apai.data.phh import read_hands
 from apai.env import Table, TableConfig
 from apai.modeling.human_style import StyleTally
 
@@ -23,7 +23,7 @@ STYLES = ("nit", "tag", "lag", "station", "maniac", "passive")
 
 
 def test_phh_heads_up_hand():
-    (h,) = read_heads_up(HAND.splitlines())
+    (h,) = read_hands(HAND.splitlines())
     assert h.players[h.button] == "button" and (h.small_blind, h.big_blind) == (25, 50)
     assert [a.kind for a in h.actions[:4]] == [
         ActionKind.POST_SB,
@@ -45,13 +45,13 @@ def test_phh_heads_up_hand():
 def test_phh_leaves_out_other_games_and_shares_the_file():
     ring = HAND.replace("[0.25, 0.50]", "[0.25, 0.50, 0]")
     unknown = HAND.replace("61.37", "inf")
-    assert not list(read_heads_up((ring + unknown).splitlines()))
+    assert not list(read_hands((ring + unknown).splitlines()))
     text = (HAND * 5).splitlines()
-    assert [len(list(read_heads_up(text, k, 2))) for k in (0, 1)] == [3, 2]
+    assert [len(list(read_hands(text, 2, k, 2))) for k in (0, 1)] == [3, 2]
 
 
 def test_tally_of_one_hand():
-    (h,) = read_heads_up(HAND.splitlines())
+    (h,) = read_hands(HAND.splitlines())
     t = StyleTally()
     t.observe(h, 0, random.Random(0))
     assert t.spots["preflop|preflop|vs_open"] == [0, 1, 0]

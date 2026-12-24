@@ -58,14 +58,17 @@ added, predicted the other half better than the style alone for all 40. The mean
 points. (The weight of 30 was picked on the same test, from 10 to 1000; 10 and 100 are almost as good.)
 The fitted bots miss their own person by 3.1 points on average (about 3,900 simulated hands each, so partly noise).
 
-## Check (decided before running, not started: needs Ruiqi's go)
+## Check (decided before running)
 
-The question is whether decisions taken on the `_v2` bots hold against people-like bots.
+Do our reads still win against people-like bots? Ruiqi approved the run on his PC on 2026-12-25 (NZ time), after the
+exact-size runs (XV, OV of phase 8) and before their safety run (XN).
 
-* Six styles `nit_v3,tag_v3,lag_v3,station_v3,maniac_v3,passive_v3`, 500 decks each, seeds 0 and 10, 100 bb,
+* Six styles `nit_v3,tag_v3,lag_v3,station_v3,maniac_v3,passive_v3`, heads-up, 500 decks each, seeds 0 and 10, 100 bb,
   `--hand-seeds --save-hands`, `compare_runs.py --from-deck 25`.
-* Arms: `G3` plain GTO, `L3` live settings, `R3` live + `--fold-curve --raise-reads`.
-* Main: R3 − L3 by the usual rule (pooled paired mean > 0, 95% lower bound ≥ −20 bb/100, no crash). A pass
-  is a reason to ask Ruiqi about the live default, not a change by itself.
-* Also reported: L3 − G3 (does live still beat plain GTO; if its upper bound is below 0, tell Ruiqi at once).
-* The bots are frozen before the runs. If they are changed later they get a new name and all arms run again.
+* Arms: `G3` plain GTO (`--agent gto`), `L3` live settings. Same decks.
+* Rule: L3 − G3 pooled paired mean > 0 with a 95% lower bound ≥ −20 bb/100 and no crash: the live reads stay. If not,
+  tell Ruiqi and propose what to change; nothing in live changes by itself. If the whole interval is above 0 the
+  reads clearly help, if it is below 0 they clearly hurt.
+* Also reported: every style, hands with bets of 50 bb or more, and hands in which the agent raises after the flop.
+* No fold-curve or raise-read arm: those variants are on hold.
+* The heads-up numbers in `human_v3.json` are frozen before the runs. If they change later, all arms run again.

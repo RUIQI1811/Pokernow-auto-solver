@@ -12,14 +12,12 @@ from __future__ import annotations
 
 import json
 import random
-from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 
 from apai.agents.hand_strength import equity, preflop_percentile
 from apai.core.types import Action, ActionKind, ActionRecord, HandHistory, Observation, Street
-from apai.features.roles import RoleAction, role_actions
-from apai.modeling.human_style import JAM, SIZE_EDGES, SPR_EDGES, size_kind, spot
+from apai.modeling.human_style import Decision, decisions
 
 STYLES_FILE = Path(__file__).with_name("human_v3.json")
 SAMPLES = 100  # few on purpose: people misjudge their hands too
@@ -37,10 +35,9 @@ def human_styles() -> dict[str, dict]:
     return json.loads(STYLES_FILE.read_text(encoding="utf-8"))
 
 
-def cell_key(r: RoleAction, jam: bool) -> str:
-    """The situation a threshold belongs to: :func:`spot`, plus the size class of the bet faced."""
-    key = spot(r.street, r.role, r.situation, jam)
-    return key if r.facing is None else f"{key}|{bisect_right(SIZE_EDGES, r.facing)}"
+def cell_key(d: Decision) -> str:
+    """The situation a threshold belongs to: the spot, plus the size class of the bet faced."""
+    return d.spot if d.facing is None else f"{d.spot}|{d.facing}"
 
 
 class HumanAgent:
@@ -52,35 +49,54 @@ class HumanAgent:
         self.log: list[tuple[str, float]] | None = None  # (cell, strength) of every decision, for fitting
 
     def act(self, obs: Observation) -> Action:
-        if len(obs.players) != 2:
-            raise ValueError("the _v3 bots only know heads-up play")
-        r, jam = self._situation(obs)
-        key = cell_key(r, jam)
+        params = self._params(len(obs.players))
+        d = self._situation(obs)
+        key = cell_key(d)
+        faced = d.facing is not None
         if obs.street is Street.PREFLOP:
             strength = 1 - preflop_percentile(*obs.hole_cards) + self.rng.gauss(0, PREFLOP_BLUR)
             bluff = slow = 0.0
         else:
             strength = equity(obs.hole_cards, obs.board, 1, SAMPLES, self.rng)
             strength += self.rng.random() / SAMPLES  # no ties, so a threshold can cut anywhere
-            kind = "raise" if r.facing is not None else "bet"
-            bluff = self.params["bluff"].get(key, 0.0)
-            slow = self.params["slow"][f"{obs.street}|{kind}"]
+            bluff = params["bluff"].get(key, 0.0)
+            slow = params["slow"][d.size_kind]
         if self.log is not None:
             self.log.append((key, strength))
-        keep, press = self.params["cells"].get(key, (0.5, 0.95))
+        keep, press = params["cells"].get(key) or self._like(params["cells"], d)
         if strength >= press:
             if self.rng.random() >= slow:
                 rank = (strength - press) / max(1.01 - press, 0.01)  # among the hands bet for value
-                return self._press(obs, r, rank)
-        elif self.rng.random() < bluff and (strength < keep or r.facing is None):
-            return self._press(obs, r)
+                return self._press(obs, d, params, rank)
+        elif self.rng.random() < bluff and (strength < keep or not faced):
+            return self._press(obs, d, params)
         if obs.legal.can_check:
             return Action.check()
         return Action.call() if strength >= keep else Action.fold()
 
-    def _situation(self, obs: Observation) -> tuple[RoleAction, bool]:
+    def _params(self, n_players: int) -> dict:
+        """Heads-up numbers for two players, six-player numbers for more."""
+        if n_players == 2:
+            return self.params
+        if "ring" not in self.params:
+            raise ValueError(f"{self.name} only knows heads-up play")
+        return self.params["ring"]
+
+    @staticmethod
+    def _like(cells: dict[str, list[float]], d: Decision) -> tuple[float, float]:
+        """Thresholds of a situation never met in the fit: the average over the same one in other
+        positions, roles and sizes."""
+        same = [v for k, v in cells.items() if k.split("|")[::2][:2] == [d.street, d.situation]]
+        if not same:
+            return 0.8, 0.97
+        return sum(v[0] for v in same) / len(same), sum(v[1] for v in same) / len(same)
+
+    def _situation(self, obs: Observation) -> Decision:
         """What the pending decision is, told by the same code that sorts finished hands."""
         me = ActionRecord(obs.street, obs.seat, ActionKind.CHECK, 0, obs.me.street_bet)
+        paid = [0] * len(obs.players)
+        for a in obs.actions:
+            paid[a.seat] += a.amount
         hist = HandHistory(
             hand_id="",
             table_id="",
@@ -89,37 +105,34 @@ class HumanAgent:
             button=obs.button,
             small_blind=obs.small_blind,
             big_blind=obs.big_blind,
-            starting_stacks=[],
+            starting_stacks=[p.stack + x for p, x in zip(obs.players, paid, strict=True)],
             hole_cards={},
             board=list(obs.board),
             actions=[*obs.actions, me],
         )
-        paid = [0, 0]
-        for a in obs.actions:
-            paid[a.seat] += a.amount
-        eff = min(p.stack + x for p, x in zip(obs.players, paid, strict=True))
-        return role_actions(hist)[-1], obs.street is Street.PREFLOP and max(paid) >= JAM * eff
+        return decisions(hist)[-1]
 
-    def _press(self, obs: Observation, r: RoleAction, rank: float | None = None) -> Action:
+    def _press(self, obs: Observation, d: Decision, params: dict, rank: float | None = None) -> Action:
         """Bet or raise by a size people used here. ``rank`` (0 to 1): how good the hand is among those bet
         for value, None for a bluff."""
         legal = obs.legal
         if legal.min_raise_to is None:
             return Action.call()
-        kind = size_kind(r.street, r.situation)
         top = max(p.street_bet for p in obs.players)
         after_call = obs.pot + legal.call_amount
-        behind = min(p.stack + p.street_bet for p in obs.players) - obs.me.street_bet
-        jam = self.params["jams"][kind][bisect_right(SPR_EDGES, behind / max(obs.pot, 1))]
-        if self.bet_sizes and r.facing is None and r.street != "preflop":
+        theirs = max(p.stack + p.street_bet for p in obs.active_opponents)
+        behind = min(obs.me.stack + obs.me.street_bet, theirs) - obs.me.street_bet
+        first = d.facing is None and d.street != "preflop"
+        if self.bet_sizes and first:
             size = self.rng.choice(self.bet_sizes)
-        elif self.rng.random() < jam:
+        elif self.rng.random() < params["jams"][d.size_kind][d.spr]:
             size = float("inf")
         else:
-            sizes = self.params["sizes"][kind]  # small to big
+            sizes = params["sizes"][d.size_kind]  # small to big
             size = self.rng.choice(sizes)
-            if rank is not None and r.street in SIZE_BLUR and r.facing is None:
-                place = rank + self.rng.gauss(0, SIZE_BLUR[r.street])
+            street = d.street.rstrip("+")
+            if rank is not None and street in SIZE_BLUR and first:
+                place = rank + self.rng.gauss(0, SIZE_BLUR[street])
                 size = sizes[min(max(int(place * len(sizes)), 0), len(sizes) - 1)]
         most = min(legal.max_raise_to, max(legal.min_raise_to, obs.me.street_bet + behind))
         to = most if size * after_call >= most - top else round(top + size * after_call)

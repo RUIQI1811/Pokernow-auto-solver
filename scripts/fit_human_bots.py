@@ -8,6 +8,9 @@ raises, and the bluff and slow-play rates are scaled until the hands shown down 
 
 ``--players human_players.json`` then fits one bot per single player (``p01_v3``), who meets the six
 styles. Where he played little, the numbers of the style nearest to him fill the gap.
+
+``--seats 6`` fits the same six styles at a six-player table, from a file measured with ``--seats 6``, and adds the
+numbers to the bots already in ``--out``.
 """
 
 from __future__ import annotations
@@ -25,11 +28,12 @@ import numpy as np
 
 from apai.agents.human_like import HumanAgent
 from apai.env import Table, TableConfig
-from apai.modeling.human_style import SIZE_EDGES, STRENGTH_BINS, StyleTally
+from apai.modeling.human_style import SIZE_EDGES, STRENGTH_BINS, StyleTally, decisions
 
 STYLES = ("nit", "tag", "lag", "station", "maniac", "passive")
 KINDS = [f"{s}|{k}" for s in ("flop", "turn", "river") for k in ("bet", "raise")]
-SIZE_KINDS = ["open", "iso", "3bet", "4bet", *KINDS]
+RING_KINDS = [*KINDS, *(k.replace("|", "+|") for k in KINDS)]  # "+": two or more opponents left
+PREFLOP_KINDS = ["open", "iso", "3bet", "4bet"]
 OWN_WEIGHT = 30.0  # best of 10 to 1000 at predicting the other half of a player's hands
 MIN_LOG = 40  # strengths needed before a cell gets its own thresholds
 
@@ -96,8 +100,10 @@ def blend(player: dict, style: dict, weight: float = OWN_WEIGHT) -> dict:
 
 def sizes_of(t: dict) -> dict:
     sizes, jams = {}, {}
-    for kind in SIZE_KINDS:
-        s = t["sizes"].get(kind) or [0.7]
+    for kind in PREFLOP_KINDS + RING_KINDS:
+        if kind not in t["sizes"]:
+            continue
+        s = t["sizes"][kind] or [0.7]
         sizes[kind] = [round(float(x), 3) for x in np.quantile(s, np.linspace(0.025, 0.975, 20))]
         rows = t["jams"].get(kind, [[0, 0]] * 3)
         jams[kind] = [round((k + p) / (n + 1), 4) for (k, n), p in zip(rows, (0.9, 0.4, 0.0), strict=True)]
@@ -107,46 +113,65 @@ def sizes_of(t: dict) -> dict:
 def start_params(t: dict) -> dict:
     """Thresholds to begin the fit with, and sizes straight from the measurement."""
     cells = {k: [f, 1 - p] for k, (f, p) in target_cells(t).items()}
+    kinds = [k for k in RING_KINDS if k in t["sizes"]]
     return {
         "cells": cells,
         "bluff": {},
-        "slow": dict.fromkeys(KINDS, 0.15),
-        "bluff_share": dict.fromkeys(KINDS, 0.2),
+        "slow": dict.fromkeys(kinds, 0.15),
+        "bluff_share": dict.fromkeys(kinds, 0.2),
         **sizes_of(t),
     }
 
 
 def play(job: tuple) -> tuple[dict, dict]:
-    """Bots in ``params`` each meet a random bot of ``pool``; tallies and logs of the first ones."""
-    params, pool, hands, seed, strength_every = job
+    """Bots in ``params`` each meet random bots of ``pool``; tallies and logs of the first ones."""
+    params, pool, seats, hands, seed, strength_every = job
     warnings.simplefilter("ignore")
     rng = random.Random(seed)
     names, others = list(params), list(pool)
-    me = {n: HumanAgent(params[n], name=n, seed=rng.randrange(2**31)) for n in names}
-    opp = {n: HumanAgent(pool[n], name=n + "'", seed=rng.randrange(2**31)) for n in others}
-    for a in me.values():
-        a.log = []
+
+    def bot(style: dict, name: str) -> HumanAgent:
+        return HumanAgent(style if seats == 2 else {"ring": style}, name=name, seed=rng.randrange(2**31))
+
+    me = {n: bot(params[n], n) for n in names}
+    opp = [{n: bot(pool[n], f"{n}'{s}") for n in others} for s in range(1, seats)]
+    counted = {n: [a] for n, a in me.items()}
+    if seats > 2 and pool == params:  # everyone at the table is one of the bots being fitted
+        for n in names:
+            counted[n] += [o[n] for o in opp]
+    style_of = {a.name: n for n, bots in counted.items() for a in bots}
+    for bots in counted.values():
+        for a in bots:
+            a.log = []
     tally = {n: StyleTally() for n in names}
-    table = Table(TableConfig(n_players=2, starting_stack=200))
+    table = Table(TableConfig(n_players=seats, starting_stack=200))
     for h in range(hands):
-        x, y = me[names[h % len(names)]], opp[rng.choice(others)]
-        seats = [x, y] if rng.random() < 0.5 else [y, x]
-        hist = table.play_hand(seats, deck_seed=rng.randrange(2**31))
-        tally[x.name].observe(hist, seats.index(x), rng, h // len(names) % strength_every == 0)
+        x = me[names[h % len(names)]]
+        line = [x, *(o[rng.choice(others)] for o in opp)]
+        rng.shuffle(line)
+        hist = table.play_hand(line, deck_seed=rng.randrange(2**31))
+        done = decisions(hist)
+        for seat, a in enumerate(line):
+            if a.name in style_of:
+                mine = [d for d in done if d.seat == seat]
+                tally[style_of[a.name]].add(mine, hist, seat, rng, h // len(names) % strength_every == 0)
     logs = {}
-    for n, a in me.items():
+    for n, bots in counted.items():
         logs[n] = defaultdict(list)
-        for key, strength in a.log:
-            logs[n][key].append(strength)
+        for a in bots:
+            for key, strength in a.log:
+                logs[n][key].append(strength)
     return tally, logs
 
 
-def simulate(params: dict, pool: dict, hands: int, seed: int, workers: int, strength_every: int = 1):
+def simulate(
+    params: dict, pool: dict, hands: int, seed: int, workers: int, strength_every: int = 1, seats: int = 2
+):
     parts = 4 * workers
     tally = {n: StyleTally() for n in params}
     logs: dict = {n: defaultdict(list) for n in params}
     with Pool(workers) as p:
-        jobs = [(params, pool, hands // parts, seed * 1000 + k, strength_every) for k in range(parts)]
+        jobs = [(params, pool, seats, hands // parts, seed * 1000 + k, strength_every) for k in range(parts)]
         for t, log in p.imap_unordered(play, jobs):
             for n in params:
                 tally[n].merge(t[n])
@@ -166,7 +191,7 @@ def refit(params: dict, target: dict, tally: StyleTally, log: dict, everyone: di
     """New parameters of one bot. ``log`` holds the strengths it had per cell, ``everyone`` those of all
     bots, used where one bot has seen too little."""
     out = json.loads(json.dumps(params))
-    for kind in KINDS:
+    for kind in out["slow"]:
         street, act = kind.split("|")
         passive = "check" if act == "bet" else "call"
         for field, key, strong in (("bluff_share", kind, False), ("slow", f"{street}|{passive}", True)):
@@ -203,11 +228,11 @@ def refit(params: dict, target: dict, tally: StyleTally, log: dict, everyone: di
     return out
 
 
-def fit(targets: dict, rounds: int, hands: int, workers: int, pool: dict | None = None, start=None) -> dict:
+def fit(targets: dict, rounds: int, hands: int, workers: int, pool=None, start=None, seats: int = 2) -> dict:
     params = start or {n: start_params(t) for n, t in targets.items()}
     past: list[dict] = []  # the last rounds together, for situations that are rare
     for r in range(rounds):
-        tally, logs = simulate(params, pool or params, hands, r + 1, workers)
+        tally, logs = simulate(params, pool or params, hands, r + 1, workers, seats=seats)
         past = [*past, logs][-1 if r < 2 else -3 :]
         logs = {n: defaultdict(list) for n in params}
         everyone = defaultdict(list)
@@ -242,6 +267,7 @@ def main() -> None:
     ap.add_argument("targets")
     ap.add_argument("--out", required=True)
     ap.add_argument("--suffix", default="_v3")
+    ap.add_argument("--seats", type=int, default=2, choices=(2, 6))
     ap.add_argument("--rounds", type=int, default=8)
     ap.add_argument("--hands", type=int, default=60000, help="per round, all bots together")
     ap.add_argument("--check-out", default="", help="write the tallies of the fitted bots here")
@@ -251,7 +277,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
     targets = json.loads(Path(args.targets).read_text(encoding="utf-8"))
-    params = fit(targets, args.rounds, args.hands, args.workers)
+    params = fit(targets, args.rounds, args.hands, args.workers, seats=args.seats)
     if args.players:
         people = json.loads(Path(args.players).read_text(encoding="utf-8"))
         own = {n: blend(p, targets[p["near"]]) for n, p in people.items()}
@@ -259,10 +285,13 @@ def main() -> None:
         params |= fit(own, args.player_rounds, args.player_hands, args.workers, pool=params, start=begin)
         targets |= own
     named = {n + args.suffix: p for n, p in params.items()}
+    if args.seats > 2:
+        bots = json.loads(Path(args.out).read_text(encoding="utf-8"))
+        named = bots | {n: {**bots[n], "ring": p} for n, p in named.items()}
     Path(args.out).write_text(json.dumps(named, separators=(",", ":")) + "\n", encoding="utf-8")
     if args.check_out:
         styles = {n: params[n] for n in STYLES}
-        tally, _ = simulate(params, styles, 2 * args.hands, 99, args.workers)
+        tally, _ = simulate(params, styles, 2 * args.hands, 99, args.workers, seats=args.seats)
         Path(args.check_out).write_text(json.dumps({n: vars(t) for n, t in tally.items()}), encoding="utf-8")
 
 
