@@ -5,6 +5,10 @@
 The unit is the deck (dealt once per seat, so all of the hero's hands on it): the
 difference of the hero's chips on that deck between the two arms. Prints per lineup and
 pooled bb/100 with a normal 95% CI over decks, and a bootstrap CI for the pooled mean.
+
+Stops when the arms are not a fair pair: other seeds, stacks or bots (a lineup's name can
+stay while its bots change), or a run that is not finished (``--allow-partial`` for an early
+look).
 """
 
 from __future__ import annotations
@@ -13,6 +17,8 @@ import argparse
 import json
 import math
 import random
+
+from apai.eval.pairing import NotAPair, check_complete, check_settings
 
 
 def deck_sums(chips: list[int], n: int) -> list[int]:
@@ -32,24 +38,31 @@ def main() -> None:
     ap.add_argument("b")
     ap.add_argument("--boot", type=int, default=5000)
     ap.add_argument("--from-deck", type=int, default=0, help="skip the first decks of every lineup")
+    ap.add_argument("--allow-partial", action="store_true", help="compare the decks both arms have so far")
     args = ap.parse_args()
     ra, rb = json.load(open(args.a, encoding="utf-8")), json.load(open(args.b, encoding="utf-8"))
+    check_settings(ra["settings"], rb["settings"], f"{args.a} and {args.b}")
     la = {m["lineup"]: m for m in ra["lineups"]}
+    lb = {m["lineup"] for m in rb["lineups"]}
+    check_complete(len(la), len(lb), len(la.keys() & lb), "lineups", args.allow_partial)
     pooled: list[float] = []
     n = None
     for m in rb["lineups"]:
         other = la.get(m["lineup"])
         if other is None:
             continue
+        if other["bots"] != m["bots"]:
+            raise NotAPair(f"lineup {m['lineup']}: other bots, {other['bots']} vs {m['bots']}")
         n = 1 + len(m["bots"])
         da, db = deck_sums(other["hero_chips_per_hand"], n), deck_sums(m["hero_chips_per_hand"], n)
         k = min(len(da), len(db))
+        check_complete(len(da), len(db), k, f"lineup {m['lineup']} decks", args.allow_partial)
         diffs = [db[i] - da[i] for i in range(args.from_deck, k)]
         mean, ci = stats(diffs, n)
         print(f"{m['lineup']:6s} B − A {mean:+8.1f} ±{ci:.1f} bb/100  ({len(diffs)} decks)")
         pooled += diffs
     if not pooled or n is None:
-        raise SystemExit("no common lineups")
+        raise NotAPair(f"no decks from {args.from_deck} on")
     mean, ci = stats(pooled, n)
     rng = random.Random(0)
     k = 100 / (n * 2)
@@ -61,4 +74,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except NotAPair as e:
+        raise SystemExit(str(e)) from None
