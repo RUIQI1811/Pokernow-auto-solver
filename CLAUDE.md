@@ -63,8 +63,11 @@ uv run pytest            # 推送前跑这一条：含 ruff 和下面的规则�
   下限 > 0、≤10 s/决策。）
 - 规则和对照组在开跑**之前**写进 `docs/phase*.md`，结果出来后在同一文件补「Result」一节，
   写清楚数字、按对手拆分、健康情况和决定。
-- 两组用同样的 `--seed`、`--hand-seeds`、`--save-hands`，单挑默认 6 个机器人 × 500 副牌 ×
-  种子 0 和 10，`compare_runs.py --from-deck 25`（读牌从第 50 手开始）。流程见 `/ab-test`。
+- 两组用同样的 `--seed`、`--hand-seeds`、`--save-hands`，单挑默认 6 个 `_v2` 机器人
+  （`nit_v2,tag_v2,lag_v2,station_v2,maniac_v2,passive_v2`）× 500 副牌 × 种子 0 和 10，
+  `compare_runs.py --from-deck 25`（读牌从第 50 手开始）。流程见 `/ab-test`。
+- **不再用旧版机器人（不带 `_v2`）做判断**（Ruiqi，2026-12-24）：它们面对下注几乎不弃牌。
+  这之前单挑和 6 人桌的结论大多来自旧版，引用时要注明。
 - 实盘的默认参数在 `scripts/live_server.py`；新方案通过后才改默认值，并保留关掉它的开关
   （例如 `--no-pf-reads`）。
 

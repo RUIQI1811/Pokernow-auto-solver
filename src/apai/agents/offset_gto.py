@@ -27,11 +27,12 @@ import numpy as np
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.core.types import ActionKind, HandHistory, Observation, Street
-from apai.features.decisions import AGGRESSIVE
-from apai.features.roles import RoleCounts, base_situation, role_table
+from apai.features.decisions import AGGRESSIVE, FOLD
+from apai.features.roles import RoleCounts, base_situation, role_actions, role_table
+from apai.modeling.fold_curve import FacingCounts, FoldCurve, pot_odds
 from apai.modeling.role_profile import estimate
 from apai.solvers.gtopen import GTOpenClient, GTOpenError
-from apai.solvers.locking import Bounds, Targets, apply_locks, villain_nodes
+from apai.solvers.locking import Bounds, SizedTargets, Targets, apply_locks, villain_nodes
 from apai.solvers.postflop import StreetSolve
 from apai.solvers.preflop_read import read_ranges
 
@@ -72,7 +73,23 @@ def add_counts(cells: dict[tuple, RoleCounts], table: dict[tuple, RoleCounts]) -
                 tgt.counts[i] += x
 
 
-def _read_cell(cells, street, role, sit, min_chances):
+def _read_cell(cells, street, role, sit, min_chances, split_raises=False):
+    if split_raises and sit in ("facing_bet", "facing_raise"):
+        # a bet falls back to bets only and a raise to raises only: first this role over all
+        # streets, then (raises, which are rare) every role
+        c = cells.get((street, role, sit))
+        if c is not None and c.n >= min_chances:
+            return c
+        roles = [(role,)] + ([("aggressor", "caller", "limped")] if sit == "facing_raise" else [])
+        for group in roles:
+            pool = RoleCounts()
+            for st in ("flop", "turn", "river"):
+                for ro in group:
+                    for i, x in enumerate(cells.get((st, ro, sit), RoleCounts()).counts):
+                        pool.counts[i] += x
+            if pool.n >= min_chances:
+                return pool
+        return None
     for key in ((street, role, sit), _merged(street, role, sit)):
         c = cells.get(key)
         if c is not None and c.n >= min_chances:
@@ -80,7 +97,9 @@ def _read_cell(cells, street, role, sit, min_chances):
     return None
 
 
-def _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior, level=0.95):
+def _sized_estimate(
+    cells, street, role, sit, min_chances, strength, size_prior, level=0.95, split_raises=False
+):
     """Read of a size-split cell. Without ``size_prior``: the sized cell's own counts, with
     ``min_chances`` (else None). With it: start from the read over all sizes (as without size
     buckets) and move toward this size's own counts, the all-sizes read weighing as
@@ -94,19 +113,26 @@ def _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior,
                 _merged(street, role, sit), RoleCounts()
             )
             return estimate(own, base, prior_mean=prior, strength=size_prior, level=level)
-    c = _read_cell(cells, street, role, sit, min_chances)
+    c = _read_cell(cells, street, role, sit, min_chances, split_raises)
     return None if c is None else estimate(c, base, strength=strength, level=level)
 
 
 def targets_from_counts(
-    cells: dict[tuple, RoleCounts], min_chances: int = 20, strength: float = 5.0, size_prior: float = 0.0
+    cells: dict[tuple, RoleCounts],
+    min_chances: int = 20,
+    strength: float = 5.0,
+    size_prior: float = 0.0,
+    split_raises: bool = False,
 ) -> Targets:
     """Read per cell: the street's own cell if it has ``min_chances``, else the all-streets
     cell, else None (no read: the opponent stays at the solved strategy there).
-    ``size_prior``: for size-split cells, see :func:`_sized_estimate`."""
+    ``size_prior``: for size-split cells, see :func:`_sized_estimate`.
+    ``split_raises``: a cell facing a raise never falls back to hands that faced a bet."""
 
     def targets(street: str, role: str, sit: str):
-        e = _sized_estimate(cells, street, role, sit, min_chances, strength, size_prior)
+        e = _sized_estimate(
+            cells, street, role, sit, min_chances, strength, size_prior, split_raises=split_raises
+        )
         return None if e is None else np.array(e.probs)
 
     return targets
@@ -144,13 +170,21 @@ class ReadTracker:
         first_read: int | None = None,
         by_size: bool = False,
         size_prior: float = 0.0,
+        fold_curve: bool = False,
+        raise_reads: bool = False,
     ):
         """``first_read``: also refresh every ``first_read`` hands until ``refresh`` hands
         (e.g. 50: reads at 50, 100, 150, 200, then every 200). None: every ``refresh``.
         ``by_size``: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger), so a
         fold rate seen against small bets is never applied to a jam.
         ``size_prior``: with ``by_size``, a size with little data starts from the read over all
-        sizes, which weighs as this many chances (0: no read until the size has its own)."""
+        sizes, which weighs as this many chances (0: no read until the size has its own).
+        ``fold_curve``: facing a bet, his fold share follows the bet size along one curve fitted
+        to all the bets he faced (:mod:`apai.modeling.fold_curve`); see :meth:`sized_targets`.
+        The sizes are always recorded, so the curve can be switched on later.
+        ``raise_reads``: read his answers to raises apart from his answers to bets, in both the
+        plain read and the curve. Without it a street with few raises borrows from bets, and
+        he looks like he folds to raises two to three times as often as he does."""
         self.opponent = opponent
         self.refresh = refresh
         self.first_read = first_read
@@ -158,27 +192,65 @@ class ReadTracker:
         self.strength = strength
         self.by_size = by_size
         self.size_prior = size_prior
+        self.fold_curve = fold_curve
+        self.raise_reads = raise_reads
         self.hands = 0
         self.version = 0  # number of refreshes so far; 0 = no read yet
         self.read_hands = 0  # hands behind the current read
         self._pending: dict[tuple, RoleCounts] = defaultdict(RoleCounts)
         self._cells: dict[tuple, RoleCounts] = {}
+        # postflop bets faced: (street, role, situation) -> {pot odds: [folds, chances]}
+        self._pending_facing: dict[tuple, FacingCounts] = {}
+        self._facing: dict[tuple, FacingCounts] = {}
+        self._curve: FoldCurve | None = None  # fitted from _facing when first asked for
 
     def observe(self, hist: HandHistory) -> None:
         table = role_table([hist.public_view()], by_size=self.by_size).get(self.opponent)
         if table:
             add_counts(self._pending, table)
+        for r in role_actions(hist.public_view()):
+            if r.player == self.opponent and r.facing is not None:
+                by_odds = self._pending_facing.setdefault((r.street, r.role, r.situation), {})
+                c = by_odds.setdefault(pot_odds(r.facing), [0, 0])
+                c[0] += r.label == FOLD
+                c[1] += 1
         self.hands += 1
         early = self.first_read and self.hands < self.refresh and self.hands % self.first_read == 0
         if self.hands % self.refresh == 0 or early:
             self._cells = {k: RoleCounts(list(v.counts)) for k, v in self._pending.items()}
+            self._facing = _copy_facing(self._pending_facing)
+            self._curve = None
             self.version += 1
             self.read_hands = self.hands
 
     def targets(self) -> Targets | None:
         if not self._cells:
             return None
-        return targets_from_counts(self._cells, self.min_chances, self.strength, self.size_prior)
+        return targets_from_counts(
+            self._cells, self.min_chances, self.strength, self.size_prior, self.raise_reads
+        )
+
+    def sized_targets(self) -> SizedTargets | None:
+        """Read facing a bet of a given size: the fold share from the curve, the raise share as
+        in :meth:`targets` (all sizes together), the rest calls. A cell without enough chances
+        for :meth:`targets` has no read here either. None without ``fold_curve`` or a read."""
+        flat = self.targets()
+        if not self.fold_curve or flat is None:
+            return None
+        if self._curve is None:
+            self._curve = FoldCurve.fit(self._facing, self.raise_reads)
+        curve = self._curve
+
+        def targets(street: str, role: str, sit: str, facing: float):
+            sit = base_situation(sit)
+            t = flat(street, role, sit)
+            if t is None:
+                return None
+            fold = curve.fold((street, role, sit), facing)
+            raise_ = min(float(t[AGGRESSIVE]), 1 - fold)
+            return np.array([fold, 1 - fold - raise_, raise_])
+
+        return targets
 
     def preflop_targets(self):
         """Read per preflop situation (``open``, ``bb_option``, ``vs_open``, ``vs_3bet``):
@@ -217,6 +289,8 @@ class ReadTracker:
             "read_hands": self.read_hands,
             "pending": {"/".join(k): list(v.counts) for k, v in self._pending.items()},
             "cells": {"/".join(k): list(v.counts) for k, v in self._cells.items()},
+            "pending_facing": _facing_state(self._pending_facing),
+            "facing": _facing_state(self._facing),
         }
 
     def restore(self, state: dict) -> None:
@@ -226,9 +300,41 @@ class ReadTracker:
         for k, v in state["pending"].items():
             self._pending[tuple(k.split("/"))] = RoleCounts(list(v))
         self._cells = {tuple(k.split("/")): RoleCounts(list(v)) for k, v in state["cells"].items()}
+        if "facing" in state:
+            self._pending_facing = _facing_from_state(state["pending_facing"])
+            self._facing = _facing_from_state(state["facing"])
+        else:  # saved before sizes were recorded
+            self._pending_facing = _facing_from_counts(self._pending)
+            self._facing = _facing_from_counts(self._cells)
+        self._curve = None
 
     def summary(self) -> dict[str, list[int]]:
         return {"/".join(k): list(v.counts) for k, v in sorted(self._cells.items())}
+
+
+# The tree's own bet sizes: what a bet most likely was when only its street is known.
+_USUAL_SIZE = {"flop": 0.33, "turn": 0.66, "river": 0.75}
+
+
+def _copy_facing(cells: dict[tuple, FacingCounts]) -> dict[tuple, FacingCounts]:
+    return {k: {o: list(c) for o, c in v.items()} for k, v in cells.items()}
+
+
+def _facing_state(cells: dict[tuple, FacingCounts]) -> dict:
+    return {"/".join(k): {str(o): list(c) for o, c in v.items()} for k, v in cells.items()}
+
+
+def _facing_from_state(state: dict) -> dict[tuple, FacingCounts]:
+    return {tuple(k.split("/")): {float(o): list(c) for o, c in v.items()} for k, v in state.items()}
+
+
+def _facing_from_counts(cells: dict[tuple, RoleCounts]) -> dict[tuple, FacingCounts]:
+    """Reads saved without sizes: count each bet he faced as the tree's size on its street."""
+    out = {}
+    for (street, role, sit), c in cells.items():
+        if street in _USUAL_SIZE and sit in ("facing_bet", "facing_raise") and c.n:
+            out[(street, role, sit)] = {pot_odds(_USUAL_SIZE[street]): [c.counts[FOLD], c.n]}
+    return out
 
 
 UNBET = ("no_bet", "donk", "probe")
@@ -397,17 +503,29 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             return True
         t = time.monotonic()
         me = self._player(obs, obs.seat)
+        by_size = getattr(self.tracker, "by_size", False)
+        sized = self.tracker.sized_targets() if getattr(self.tracker, "fold_curve", False) else None
         nodes = villain_nodes(
             self.client,
             1 - me,
             self._preflop_aggressor(obs),
-            pot=self._solve.spot.starting_pot if getattr(self.tracker, "by_size", False) else None,
+            pot=self._solve.spot.starting_pot if by_size or sized is not None else None,
+            tag_sizes=by_size,
             max_cards=self.later_cards,
             # later_cards=0: lock this street only (the next street re-solves with its own lock)
             streets={obs.street.value} if self.later_cards == 0 else _LOCK_STREETS[obs.street],
         )
         bounds = self.tracker.bounds(self.ci_level) if self.ci_level else None
-        rep = apply_locks(self.client, nodes, targets, check=0, bounds=bounds, relative=self.relative_reads)
+        rep = apply_locks(
+            self.client,
+            nodes,
+            targets,
+            check=0,
+            bounds=bounds,
+            relative=self.relative_reads,
+            sized_targets=sized,
+            raise_to_call=getattr(self.tracker, "raise_reads", False),
+        )
         self.stats["offset_gated_nodes"] += getattr(rep, "gated", 0)
         if rep.locked:
             # a new spot starts with the dial unset, so the plain GTO solve above ran without it

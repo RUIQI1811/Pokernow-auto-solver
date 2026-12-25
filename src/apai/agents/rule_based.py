@@ -82,6 +82,8 @@ class RuleAgent:
         self.name = name or self.style.name
         self.rng = random.Random(seed)
         self.samples = samples
+        # when set, every postflop bet draws its pot fraction from here (stress test of odd sizes)
+        self.bet_sizes: list[float] | None = None
 
     # ------------------------------------------------------------------ api
     def act(self, obs: Observation) -> Action:
@@ -139,7 +141,8 @@ class RuleAgent:
         top = max(pl.street_bet for pl in obs.players)
         if not legal.facing_bet or legal.call_amount == 0:
             if eq >= s.value_equity or self.rng.random() < s.bluff:
-                return self._raise_to(obs, top + s.bet_fraction * pot)
+                fraction = self.rng.choice(self.bet_sizes) if self.bet_sizes else s.bet_fraction
+                return self._raise_to(obs, top + fraction * pot)
             return Action.check()
         pot_odds = legal.call_amount / (pot + legal.call_amount)
         if eq >= s.raise_equity:
