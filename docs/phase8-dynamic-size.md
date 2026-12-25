@@ -380,3 +380,45 @@ six bots; its runs (XO, LO, X1 in `experiments\fold-curve`) do not count, whethe
 * Adopt if the main pooled paired mean is > 0 with a 95% lower bound ≥ -20 bb/100, the safety check's
   lower bound is ≥ -20 bb/100, and nothing crashes. Report seconds per decision.
 * Runs after the raise fix, in the same tasks (`apai-raise-reads-s0` / `-s10`).
+
+## Result for step 1 (2026-12-25)
+
+Run on Ruiqi's PC from b0ecd39, six `_v2` bots with odd bet sizes, all 6,000 decks, seeds 0 and 10.
+`XV` = live + `--exact-size`, `OV` = live.
+
+| | bb/100 |
+|---|---|
+| **XV − OV (the rule)** | **−4.1 ±22.6** (bootstrap −26.7 to +18.5) |
+| seed 0 / seed 10 | +5.8 ±31.9 / −14.0 ±32.1 |
+| nit / tag / lag | −14.1 ±28.6 / +11.5 ±50.3 / −5.5 ±62.9 |
+| station / maniac / passive | +7.6 ±58.9 / −34.1 ±79.4 / +10.2 ±36.9 |
+
+**Decision: not adopted.** The mean is not above 0 and the lower bound is below −20. `--exact-size` stays in the code, default
+off; live is unchanged. The safety run (XN) was not needed and did not start.
+
+**Health.** No crash. Both OV runs were stopped once by the low-memory guard and went on from the last checkpoint; a
+few hands of maniac were dealt again and the later deal counts. 1.6 s per decision instead of 1.5.
+
+**It does what it was built for.** Our reply to the first odd bet, fold / call / raise in %:
+
+| bet | turn, live | turn, exact | river, live | river, exact |
+|---|---|---|---|---|
+| 8% | 52 / 35 / 13 | 7 / 76 / 17 | 42 / 36 / 23 | 19 / 56 / 25 |
+| 25% | 52 / 36 / 13 | 29 / 57 / 14 | 59 / 29 / 12 | 46 / 39 / 15 |
+| 200% | 52 / 36 / 12 | 68 / 15 / 17 | 57 / 36 / 7 | 72 / 20 / 8 |
+
+**Where the money went** (looked up afterwards, so only a hint; the reply to the odd bet differs, share of XV − OV):
+
+| reply in OV → XV | hands | bb/100 |
+|---|---|---|
+| fold → call | 477 | +4.5 ±9.7 |
+| call or raise → fold | 140 | +5.6 ±7.7 |
+| raise → call, raise → other raise | 130 | +9.2 ±8.9 |
+| call → raise | 107 | −6.9 ±7.9 |
+| fold → raise | 28 | −6.1 ±4.8 |
+| same reply, other play later in the hand | 177 | −7.8 ±9.6 |
+
+The better folds and calls went the right way, the added raises lost, as in the raise-fix match. The `_v2` bots fold to 1 to 12%
+of raises, people to about 40% (docs/phase11-human-bots.md), so this match punishes raises more than people would. The gain to expect is
+small as well: about 3% of a pot of 15 bb in a quarter of the hands is some 10 bb/100, less than the ±22.6 of
+this test. So the match shows no gain, but it cannot rule out a small one. A fair repeat would use the `_v3` bots.
