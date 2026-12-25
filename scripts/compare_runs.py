@@ -11,6 +11,9 @@ difference for the GTO agent. Reports pooled, per opponent, per seed and per
 opponent × seed, in bb/100 with a normal 95% CI and a bootstrap one for the pooled mean.
 Also counts the agent's postflop bets/raises to at least ``--jam-bb`` big blinds per arm
 and what those hands won.
+
+Stops when the arms are not a fair pair: other cards, seeds or stacks, or a run that is not
+finished (``--allow-partial`` for an early look).
 """
 
 from __future__ import annotations
@@ -22,6 +25,8 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
+from apai.eval.pairing import NotAPair, check_complete, check_settings
+
 OPPONENTS = ("nit", "tag", "lag", "station", "maniac", "passive")
 
 
@@ -32,6 +37,12 @@ def load(path: Path) -> dict[int, dict]:
             h = json.loads(line)
             hands[h["index"]] = h
     return hands
+
+
+def settings(run: str) -> dict:
+    """The run's settings from ``<dir>/<tag>.json`` ({} while its first match is still going)."""
+    path = Path(f"{run}.json")
+    return json.loads(path.read_text(encoding="utf-8")).get("settings", {}) if path.exists() else {}
 
 
 def me(h: dict) -> int:
@@ -63,6 +74,7 @@ def main() -> None:
     ap.add_argument("--big-blind", type=int, default=2)
     ap.add_argument("--jam-bb", type=int, default=50)
     ap.add_argument("--bootstrap", type=int, default=5000)
+    ap.add_argument("--allow-partial", action="store_true", help="compare the hands both arms have so far")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
     if len(args.a) != len(args.b):
@@ -74,15 +86,17 @@ def main() -> None:
     for ra, rb in zip(args.a, args.b, strict=True):
         seed, pa = ra.split("=", 1)
         _, pb = rb.split("=", 1)
+        check_settings(settings(pa), settings(pb), f"{pa} and {pb}")
         for opp in args.opponents.split(","):
             a = load(Path(f"{pa}.{opp}.hands.jsonl"))
             b = load(Path(f"{pb}.{opp}.hands.jsonl"))
+            na, nb = (sum(i // 2 >= args.from_deck for i in hands) for hands in (a, b))
+            common = [i for i in sorted(a.keys() & b.keys()) if i // 2 >= args.from_deck]
+            check_complete(na, nb, len(common), f"{seed} {opp} hands", args.allow_partial)
             decks: dict[int, float] = defaultdict(float)
-            for i in sorted(a.keys() & b.keys()):
-                if i // 2 < args.from_deck:
-                    continue
+            for i in common:
                 if a[i]["hole_cards"] != b[i]["hole_cards"]:
-                    raise SystemExit(f"{seed} {opp} hand {i}: different cards")
+                    raise NotAPair(f"{seed} {opp} hand {i}: different cards")
                 pa_, pb_ = a[i]["payoffs"][me(a[i])], b[i]["payoffs"][me(b[i])]
                 decks[i // 2] += pb_ - pa_
                 for arm, h, p in (("a", a[i], pa_), ("b", b[i], pb_)):
@@ -128,4 +142,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except NotAPair as e:
+        raise SystemExit(str(e)) from None

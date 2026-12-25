@@ -58,7 +58,9 @@ def test_reads_are_saved_and_picked_up_after_a_restart(tmp_path):
 
 def test_other_opponents_and_unknown_names_are_kept_apart(tmp_path):
     path = tmp_path / "reads.json"
-    path.write_text(json.dumps({"zed": {"hands": 7, "version": 0, "pending": {}, "cells": {}}}))
+    path.write_text(
+        json.dumps({"zed": {"hands": 7, "version": 0, "pending": {}, "cells": {}}}), encoding="utf-8"
+    )
     a = _agent(path)
     a.observe(_hand(0))
     saved = json.loads(path.read_text(encoding="utf-8"))
@@ -70,7 +72,7 @@ def test_other_opponents_and_unknown_names_are_kept_apart(tmp_path):
 
 def test_bad_reads_file_starts_fresh(tmp_path):
     path = tmp_path / "reads.json"
-    path.write_text("{not json")
+    path.write_text("{not json", encoding="utf-8")
     a = _agent(path)
     assert a.tracker("b").hands == 0
 

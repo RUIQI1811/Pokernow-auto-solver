@@ -14,27 +14,37 @@
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-uv run ruff check src tests scripts && uv run ruff format --check src tests scripts
-uv run pytest            # 需要 GTOpen 的测试在没有 gto-server 时会跳过
+uv run pytest            # 推送前跑这一条：含 ruff 和下面的规则检查；没有 gto-server 时跳过 GTOpen 测试
 ```
 
-CI（`.github/workflows/tests.yml`）在 3.11–3.13 上跑同样的 ruff + pytest。行宽 110。
+## 有自动检查的规则
+
+违反时测试或脚本会报错并写明该怎么改，不用另外记。同一个错被纠正第二次，就在
+`tests/test_repo_rules.py` 加一条检查，再在这里加一行；能检查的规则不要只写成文字。
+
+| 规则 | 谁来拦 |
+| --- | --- |
+| 读写文本文件写明 `encoding="utf-8"`（Windows 默认 GBK） | `test_repo_rules.py` |
+| 只做建议：代码里没有任何点击网页的途径 | `test_repo_rules.py` |
+| 长任务不放 GitHub Actions（每个 job 最多 30 分钟） | `test_repo_rules.py` |
+| 代码和规则里提到的文件必须存在；格式过 ruff | `test_repo_rules.py` |
+| 配对比较的两组：同样的牌、种子、筹码、机器人，而且都跑完 | `compare_runs.py`、`compare_ring.py` 直接停下 |
+| 对手建模看不到没亮出的底牌 | `hand_events()` 报错，`test_features.py` |
+| gto-server 掉回 CPU | `GTOpenServer` 自动重启（10 分钟最多一次），重启后还在 CPU 会写进日志 |
 
 ## Windows / Ruiqi 的电脑
 
-- Windows 默认编码是 GBK：运行 Python 前设 `PYTHONUTF8=1`，读写文本一律
-  `encoding="utf-8"`。
+- 运行不在仓库里的 Python 脚本前设 `PYTHONUTF8=1`（自动检查管不到它们）。
 - 新电脑（DESKTOP-J5FT3MI，RTX 5070 Ti）根目录 `F:\项目\poker\apai-work\`：
   `live-suggest`（98ey6t worktree，用它的 `.venv`）、`GTOpen\target\release\gto-server.exe`、
   `flop_library*`、`experiments\`。旧电脑 `D:\自己瞎搞\poker` 已退役，不再跑长任务。
-- GTOpen 在 GPU 上需要 `GTOPEN_BIN` 指向 gto-server.exe，且 PATH 里要有
-  `GTOpen\.cuda-nvrtc\nvidia\cuda_nvrtc\bin`。
+- `GTOPEN_BIN` 要指向 gto-server.exe。
 - Ruiqi 默认用 cmd，不是 PowerShell。Git Bash 里 `schtasks` 的开关要写成 `//run`、`//end`
   （MSYS 会改写 `/run`）。
 
 ## 长任务
 
-- **长任务（求解、大样本对战）只在 Ruiqi 的电脑上跑，永远不放 GitHub Actions。**
+- 长任务（求解、大样本对战）只在 Ruiqi 的电脑上跑。
 - 形式：计划任务 `apai-*` 用 pythonw 跑 `apai-work\run_*.py` 包装脚本（LOW_RAM 看门狗、
   `--resume`、无窗口），`run.log` 最后一行是 `# ALL_DONE` 才算跑完。
 - 启动：`schtasks /run /tn apai-<名字>`；暂停：`schtasks /end /tn apai-<名字>`
@@ -43,9 +53,8 @@ CI（`.github/workflows/tests.yml`）在 3.11–3.13 上跑同样的 ruff + pyte
 - **永远不要按名字杀 gto-server**（`taskkill /im gto-server.exe`、`Stop-Process -Name` 之类）：
   实盘建议服务也用一个 gto-server。只按 PID 或用 `schtasks /end` 停自己的任务。
 - 不要改 Ruiqi 电脑上的权限设置（`.claude\settings*.json`），需要时把建议文件给他自己放。
-- gto-server 可能悄悄掉回 CPU（`/api/status` 里 `"gpu": false`，常见 `CUDA_ERROR_ALREADY_MAPPED`），
-  而且不会自己恢复。一局变慢约 3 倍时先查这个；修法是 end + run 任务（会续跑）。
-  用 `/check-pc` 一次查完。
+- 一局变慢约 3 倍时，先用 `/check-pc` 看 gto-server 是不是一直停在 CPU 上（游戏占着显卡时
+  自动重启也救不回来）。
 
 ## 实验规则
 

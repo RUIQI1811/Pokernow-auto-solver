@@ -13,46 +13,26 @@ class Script:
         return self.snaps.pop(0) if self.snaps else None
 
 
-class Recorder:
-    def __init__(self):
-        self.pressed = []
-
-    def press(self, cmd, legal):
-        self.pressed.append(cmd)
-
-
 class Raiser:
     def act(self, obs):
         return Action.raise_to(10_000)
 
 
-def test_acts_once_after_stable_reading_and_clamps():
+def test_suggests_once_after_stable_reading_and_clamps():
     s0 = snap(199, 1, 198, 2, ME)
-    ex = Recorder()
-    sess = LiveSession(Script([s0, s0, s0, s0]), ex, Raiser(), mode="auto")
-    for _ in range(4):
-        sess.step()
-    assert ex.pressed == [Command("raise", 200, all_in=True)]
-
-
-def test_suggest_mode_never_presses():
-    s0 = snap(199, 1, 198, 2, ME)
-    ex = Recorder()
-    sess = LiveSession(Script([s0, s0]), ex, Raiser())
-    sess.step()
-    sess.step()
-    assert ex.pressed == [] and len(sess.decisions) == 1
+    shown = []
+    sess = LiveSession(Script([s0, s0, s0, s0]), Raiser(), show=shown.append)
+    cmds = [sess.step() for _ in range(4)]
+    assert cmds == [None, Command("raise", 200, all_in=True), None, None]
+    assert shown == ["建议：加注到 200（100bb，点「全下」）"]
 
 
 def test_waits_for_our_turn():
     s1 = snap(194, 6, 198, 2, VIL)
     t = HandTracker()
     t.update(snap(199, 1, 198, 2, ME))
-    ex = Recorder()
-    sess = LiveSession(Script([s1, s1, s1]), ex, Raiser(), mode="auto", tracker=t)
-    for _ in range(3):
-        sess.step()
-    assert ex.pressed == []
+    sess = LiveSession(Script([s1, s1, s1]), Raiser(), tracker=t)
+    assert [sess.step() for _ in range(3)] == [None] * 3
 
 
 def test_to_command_check_instead_of_fold():

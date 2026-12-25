@@ -1,43 +1,50 @@
 # Adaptive Poker AI
 
-自适应无限注德州扑克研究系统：本地模拟、对手建模、GTO 与剥削策略、回测评估。
+自适应无限注德州扑克：本地模拟、对手建模、GTO 求解和针对对手的调整，再加一个 PokerNow 建议模式
+（只提示，不点击；只用于自己开的、所有人知情的私人桌）。开发规则和自动检查见 [CLAUDE.md](CLAUDE.md)。
 
-技术选型见 [docs/phase1-tech-selection.md](docs/phase1-tech-selection.md)；GTO 基线见 [docs/phase3-gto-baseline.md](docs/phase3-gto-baseline.md)；对手建模见 [docs/phase4-opponent-model.md](docs/phase4-opponent-model.md)。
+## 模块
 
-> 所有自动化只在本地模拟或明确授权的测试桌上运行。系统不提供对真人牌局的实时辅助，
-> 决策模块拿不到任何其他玩家的未公开底牌。
-
-## 当前进度：Phase 4（对手建模）
-
-| 模块 | 位置 | 状态 |
+| 模块 | 位置 | 内容 |
 | --- | --- | --- |
-| 核心数据结构 | `src/apai/core/types.py` | `Observation` / `Action` / `ActionRecord` / `HandHistory` |
-| Game Environment | `src/apai/env/table.py` | 2–9 人 NLHE，基于 PokerKit；固定种子可复现发牌；`reset` 或 `persistent` 筹码模式 |
-| 基准对手 | `src/apai/agents/` | 随机机器人；6 类规则机器人（Nit、TAG、LAG、Calling Station、Maniac、Tight Passive） |
-| Backtesting / 评估 | `src/apai/eval/` | 座位轮转的双重发牌（duplicate）对局；BB/100、95% 置信区间、标准差、最大回撤 |
-| Historical Database | `src/apai/storage/duckdb_store.py` | 手牌、座位、动作三张表写入 DuckDB |
-| GTO Solver | `src/apai/solvers/` | GTOpen 本地服务的客户端；翻前解、单街求解、动作翻译、范围收窄 |
-| 基线 GTO 智能体 | `src/apai/agents/gto_hu.py` | 单挑：翻前查表，翻牌查 GPU 预算的翻牌库，转牌、河牌按真实底池重新求解 |
-| Feature Engineering | `src/apai/features/` | 按位置和街拆细的统计事件；决策情境 |
-| Opponent Modeling | `src/apai/modeling/` | 贝叶斯混合先验画像、风格变化检测、情境下的行动概率 |
-| Data Collector | `src/apai/data/` | 导入 PokerNow 官方导出的 CSV 日志（仅限自己开的、所有人知情的私人桌） |
+| 核心数据结构 | `src/apai/core/` | `Observation` / `Action` / `ActionRecord` / `HandHistory` |
+| 模拟环境 | `src/apai/env/` | 2–9 人 NLHE，基于 PokerKit；固定种子可复现发牌 |
+| 智能体 | `src/apai/agents/` | 规则机器人；GTO、带读牌的偏移 GTO；多人桌 `ring_gto.py`；陪练 `sharingan.py` |
+| 求解 | `src/apai/solvers/` | GTOpen 客户端、翻牌库、锁定对手策略、翻前范围读数 |
+| 对手建模 | `src/apai/features/`、`src/apai/modeling/` | 按位置和街拆细的统计、贝叶斯画像、风格变化检测 |
+| 评估 | `src/apai/eval/` | 座位轮转的双重发牌、BB/100、95% 置信区间；配对检查 |
+| 数据 | `src/apai/data/`、`src/apai/storage/` | 导入 PokerNow 导出的日志；手牌写入 DuckDB |
+| 实盘建议 | `src/apai/live/`、`userscripts/`、`scripts/live_server.py` | 浏览器脚本读牌桌，本地服务给建议；2–9 人 |
+
+## 试过的打法
+
+想试新打法先看这里：输过的不要原样重试。标准、数字和原因在各篇里。
+
+| 结果 | 打法 |
+| --- | --- |
+| 实盘在用 | [偏移 GTO](docs/phase5-offset-gto.md)、[早点开始读牌](docs/phase6-early-read.md)、[信任度随手数上升](docs/phase6-trust-max.md)、[翻前范围读数和疯子限制](docs/phase6-preflop-range.md)、[6 人桌读牌](docs/phase7-six-max.md) |
+| 深筹码下保留实盘设置 | [200bb](docs/phase6-deep-200bb.md)、[300 和 500bb](docs/phase6-deep-300-500bb.md) |
+| 没通过，未采用 | [置信区间锁定](docs/phase6-ci-locks.md)、[按尺度分开读牌](docs/phase6-size-reads.md)、[PokerNow 按钮尺度树](docs/phase6-pokernow-tree.md)、[三档下注树](docs/phase6-multi-size-tree.md)、[相对读数](docs/phase6-relative-reads.md) |
+
+背景和工具：[技术选型](docs/phase1-tech-selection.md)、[GTO 基线](docs/phase3-gto-baseline.md)、
+[对手建模](docs/phase4-opponent-model.md)、[河牌核对](docs/river-cross-check-poker-solver.md)、
+[Sharingan 陪练](docs/sparring-sharingan.md)。
 
 ## 快速开始
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-pytest
+uv run pytest
 # 6 人桌，盲注 1/2，100bb，6 类规则机器人对打 300 副牌（座位轮转后共 1800 手）
-apai sim --players 6 --decks 300 --agents tag,lag,nit,station,maniac,passive
+uv run apai sim --players 6 --decks 300 --agents tag,lag,nit,station,maniac,passive
 ```
 
 ## 验证
 
-- `pytest`：51 个测试（其中 5 个需要 GTOpen，见 Phase 3 文档），包括对手建模的事件定义、翻前角色划分、先验恢复与强度上限、变化检测和 PokerNow 导入，包括翻牌库的花色不变性及其与实时求解的一致性、边池、单挑位置、可复现发牌、观测中无他人底牌、规则机器人风格差异，
-  以及与 OpenSpiel `universal_poker`（ACPC 规则）的差分测试：2/3/6/9 人桌、随机 200–1000 筹码，
-  每种桌型 300 手收益一致（平分底池时 ACPC 按分数分配、PokerKit 按整筹码分配，差值小于 1 个筹码/底池）。
-- `scripts/soak.py`：随机对局长测，筹码守恒 0 错误。2026-11-25 结果：6 人桌 10 万手（224 手/秒）、
-  9 人桌 3 万手（138 手/秒）、单挑 3 万手（809 手/秒），盲注 1/2、持续筹码 200–1000。
+- `tests/test_differential_openspiel.py` 用 OpenSpiel `universal_poker`（ACPC 规则）核对规则引擎：2/3/6/9 人桌、
+  随机 200–1000 筹码，每种桌型 300 手收益一致（平分底池时 ACPC 按分数分配、PokerKit 按整筹码分配，差值小于
+  1 个筹码/底池）。
+- `scripts/soak.py`：随机对局长测，筹码守恒 0 错误（2026-11-25：6 人桌 10 万手、9 人桌 3 万手、单挑 3 万手）。
 
 ## 约定
 

@@ -1,11 +1,10 @@
-"""The live loop: read the table, and on our turn ask the agent.
+"""The live loop: read the table, and on our turn show what the agent would do.
 
-Two modes. ``suggest`` (the default) only reports what the agent would do;
-``auto`` also clicks it. Auto must be switched on explicitly each run.
+Suggest-only: nothing here can act on the table (tests/test_repo_rules.py).
 
-The loop acts at most once per decision point (hand, street, number of
+The loop asks at most once per decision point (hand, street, number of
 actions so far), and only after the same reading has been seen
-``stable_reads`` times in a row, so a half-drawn animation is never acted on.
+``stable_reads`` times in a row, so a half-drawn animation is never answered.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Command:
-    """A button press: fold, check, call, or raise to ``amount`` (street total)."""
+    """What to suggest: fold, check, call, or raise to ``amount`` (street total)."""
 
     kind: Literal["fold", "check", "call", "raise"]
     amount: int | None = None
@@ -34,10 +33,6 @@ class Command:
 
 class SnapshotSource(Protocol):
     def read(self) -> TableSnapshot | None: ...
-
-
-class Executor(Protocol):
-    def press(self, command: Command, legal: LegalActions) -> None: ...
 
 
 class Agent(Protocol):
@@ -101,7 +96,7 @@ def mix_note(mix: list[tuple[str, int | None, float]] | None, pure: bool) -> str
 
 
 def to_command(action: Action, legal: LegalActions) -> Command:
-    """Map an agent action to a legal button press."""
+    """Map an agent action to a legal one."""
     k = action.kind
     if k is ActionKind.FOLD:
         return Command("check") if legal.can_check else Command("fold")
@@ -122,18 +117,14 @@ class LiveSession:
     def __init__(
         self,
         source: SnapshotSource,
-        executor: Executor,
         agent: Agent,
-        mode: Literal["suggest", "auto"] = "suggest",
         stable_reads: int = 2,
         tracker: HandTracker | None = None,
         show: Callable[[str], None] = print,
     ) -> None:
         self.show = show
         self.source = source
-        self.executor = executor
         self.agent = agent
-        self.mode = mode
         self.stable_reads = stable_reads
         self.tracker = tracker or HandTracker()
         self._last: TableSnapshot | None = None
@@ -168,18 +159,9 @@ class LiveSession:
             return None
         cmd = to_command(action, obs.legal)
         self.decisions.append((obs, action, cmd))
-        log.info("decision %s -> %s (%s mode)", action, cmd, self.mode)
-        if self.mode == "auto":
-            try:
-                self.executor.press(cmd, obs.legal)
-            except Exception:
-                log.exception("press failed at %s: %s", key, cmd)
-                self.show(describe(cmd, obs) + "（自动点击失败，请手动操作）")
-                return None
-            self.show(describe(cmd, obs).replace("建议", "已自动"))
-        else:
-            note = mix_note(getattr(self.agent, "last_mix", None), getattr(self.agent, "last_pure", False))
-            self.show(describe(cmd, obs) + note)
+        log.info("decision %s -> %s", action, cmd)
+        note = mix_note(getattr(self.agent, "last_mix", None), getattr(self.agent, "last_pure", False))
+        self.show(describe(cmd, obs) + note)
         return cmd
 
     def run(self, poll_seconds: float = 0.25) -> None:

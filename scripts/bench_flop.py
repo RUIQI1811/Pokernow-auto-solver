@@ -95,7 +95,7 @@ def main() -> None:
                     }
                     report["rows"].append(row)
                     print(json.dumps(row), flush=True)
-                    args.out.write_text(json.dumps(report, indent=2))
+                    args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("wrote", args.out)
 
 

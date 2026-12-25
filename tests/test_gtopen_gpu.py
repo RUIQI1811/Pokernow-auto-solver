@@ -1,4 +1,8 @@
-from apai.solvers.gtopen import GTOpenClient, PostflopSpot, gpu_lost
+import logging
+import os
+
+import apai.solvers.gtopen as gtopen
+from apai.solvers.gtopen import GTOpenClient, GTOpenServer, PostflopSpot, gpu_lost
 
 
 def test_gpu_lost_only_when_the_server_has_a_gpu():
@@ -31,3 +35,41 @@ def test_a_cpu_fallback_restarts_before_the_next_spot_not_after_the_solve():
     assert restarts == []
     c.build_spot(spot)
     assert len(restarts) == 1
+
+
+def _server(tmp_path, monkeypatch):
+    """A GTOpenServer over a stand-in process; returns it and the environments it started with."""
+    binary = tmp_path / "GTOpen" / "target" / "release" / "gto-server"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    envs = []
+
+    class Proc:
+        def __init__(self, cmd, env, **kw):
+            envs.append(env)
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(gtopen.subprocess, "Popen", Proc)
+    monkeypatch.setattr(GTOpenClient, "version", lambda self: {})
+    return GTOpenServer(binary), envs
+
+
+def test_the_server_finds_gtopens_own_cuda_compiler(tmp_path, monkeypatch):
+    server, envs = _server(tmp_path, monkeypatch)
+    server.start()
+    assert envs[-1]["PATH"] == os.environ["PATH"]  # none there: nothing to add
+    nvrtc = tmp_path / "GTOpen" / ".cuda-nvrtc" / "nvidia" / "cuda_nvrtc" / "bin"
+    nvrtc.mkdir(parents=True)
+    server.start()
+    assert envs[-1]["PATH"].split(os.pathsep)[0] == str(nvrtc)
+
+
+def test_staying_on_the_cpu_after_a_restart_is_said_once(tmp_path, monkeypatch, caplog):
+    server, envs = _server(tmp_path, monkeypatch)
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            server.restart()
+    assert len(envs) == 1  # one restart per 10 minutes
+    assert [("again" in r.message) for r in caplog.records] == [False, True]

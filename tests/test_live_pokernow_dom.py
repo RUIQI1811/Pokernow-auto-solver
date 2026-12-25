@@ -118,7 +118,7 @@ class Source:
 def test_suggest_session_on_recording():
     agent = Checker()
     src = Source()
-    sess = LiveSession(src, None, agent, mode="suggest", stable_reads=1)
+    sess = LiveSession(src, agent, stable_reads=1)
     for _ in range(len(RAW)):
         sess.step()
     assert all(o.players[o.seat].name == "apai-bot" for o in agent.seen)
