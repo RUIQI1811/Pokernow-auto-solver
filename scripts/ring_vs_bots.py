@@ -9,7 +9,7 @@ plays every position with the same cards. Run once per arm on the same --seed:
   python scripts/ring_vs_bots.py --hero tag --decks 500 --tag TAG6
 
   # sparring partner: a third-party Pluribus re-implementation in any bot seat, or as the
-  # hero for a reference (docs/phase10-sharingan.md; needs SHARINGAN_DIR and a blueprint)
+  # hero for a reference (docs/sparring-sharingan.md; needs SHARINGAN_DIR and a blueprint)
   python scripts/ring_vs_bots.py --hero offset --lineups "strong=sharingan,tag,lag,nit,sharingan" \
       --sharingan-blueprint B-local-2e10.plcp --sharingan-sizing local --tag R6S
 
@@ -147,7 +147,7 @@ def main() -> None:
         server = nullcontext(None)
     if args.hero == SHARINGAN or any(SHARINGAN in bots for _, bots in lineups):
         if not args.sharingan_blueprint:
-            raise SystemExit("a 'sharingan' seat needs --sharingan-blueprint (docs/phase10-sharingan.md)")
+            raise SystemExit("a 'sharingan' seat needs --sharingan-blueprint (docs/sparring-sharingan.md)")
         spar_server = SharinganServer(
             args.sharingan_blueprint, args.sharingan_sizing, search=args.sharingan_search
         )

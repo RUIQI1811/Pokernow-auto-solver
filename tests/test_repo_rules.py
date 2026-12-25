@@ -5,7 +5,10 @@ CLAUDE.md says which rule each check stands for."""
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -108,3 +111,54 @@ def test_nothing_can_act_on_the_table():
             if ACTS_ON_A_PAGE.search(line)
         ]
     )
+
+
+# ------------------------------------------------------------ pointers to other files
+REPO_PATH = re.compile(
+    r"(?<![\w/\\.-])((?:docs|scripts|src|tests|userscripts)/[\w./-]+\.(?:md|py|js|json|sh)\b)"
+)
+
+
+def test_files_named_in_code_and_rules_exist():
+    """A renamed doc left five dead pointers behind, two of them in error messages. The records
+    in docs/ are not checked: they may name what existed then."""
+    rules = [ROOT / "CLAUDE.md", ROOT / "README.md", *files((".claude",), ".md")]
+    report(
+        [
+            f"{p.relative_to(ROOT)}:{n}: {name} does not exist: fix or drop the pointer"
+            for p in [*rules, *files((*CODE, "userscripts"), ".py", ".js", ".sh")]
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            for name in REPO_PATH.findall(line)
+            if not (ROOT / name).exists()
+        ]
+    )
+
+
+# ---------------------------------------------------------------- ruff and GitHub
+def test_ruff_is_clean():
+    """What CI checks first. In the test run too, so that it is not forgotten before a push
+    (87c0394, 99a2184, 8bc212c and ff86443 only fixed formatting)."""
+    if importlib.util.find_spec("ruff") is None:
+        pytest.skip('ruff is not installed: uv pip install -e ".[dev]"')
+    for args in (["check"], ["format", "--check"]):
+        out = subprocess.run(
+            [sys.executable, "-m", "ruff", *args, *CODE],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert out.returncode == 0, f"run: ruff check --fix, then ruff format\n{out.stdout}{out.stderr}"
+
+
+def test_no_long_runs_on_github():
+    """Long runs belong on Ruiqi's PC (his choice, 2026-11-25; b972857 had put them on GitHub
+    with a 350-minute limit)."""
+    problems = []
+    for p in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        text = p.read_text(encoding="utf-8")
+        limits = [int(x) for x in re.findall(r"^    timeout-minutes: (\d+)\s*$", text, re.M)]
+        jobs = len(re.findall(r"^    runs-on:", text, re.M))
+        if len(limits) != jobs or any(x > 30 for x in limits):
+            problems.append(f"{p.name}: give every job timeout-minutes of at most 30; long runs go on the PC")
+    report(problems)
