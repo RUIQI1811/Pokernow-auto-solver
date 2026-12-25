@@ -33,7 +33,7 @@ def main() -> None:
     ap.add_argument("--boot", type=int, default=5000)
     ap.add_argument("--from-deck", type=int, default=0, help="skip the first decks of every lineup")
     args = ap.parse_args()
-    ra, rb = json.load(open(args.a)), json.load(open(args.b))
+    ra, rb = json.load(open(args.a, encoding="utf-8")), json.load(open(args.b, encoding="utf-8"))
     la = {m["lineup"]: m for m in ra["lineups"]}
     pooled: list[float] = []
     n = None

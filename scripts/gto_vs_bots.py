@@ -201,7 +201,7 @@ def main() -> None:
         "matches": [],
     }
     if args.resume and out.exists():
-        report["matches"] = json.loads(out.read_text())["matches"]
+        report["matches"] = json.loads(out.read_text(encoding="utf-8"))["matches"]
     done = {m["opponent"] for m in report["matches"]}
 
     server = (
@@ -260,7 +260,7 @@ def main() -> None:
             chips: list[int] = []
             spent = 0.0
             if args.resume and ck.exists():
-                saved = json.loads(ck.read_text())
+                saved = json.loads(ck.read_text(encoding="utf-8"))
                 chips, spent = saved["chips"], saved["seconds"]
                 gto.stats.update(saved["agent_stats"])
                 if tracker and saved.get("tracker"):
@@ -269,7 +269,11 @@ def main() -> None:
             start_deck = len(chips) // 2
             t = time.monotonic()
 
-            hands_file = (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a") if args.save_hands else None
+            hands_file = (
+                (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a", encoding="utf-8")
+                if args.save_hands
+                else None
+            )
             last_stats = dict(gto.stats)
 
             def on_hand(
@@ -302,7 +306,7 @@ def main() -> None:
                         "tracker": tracker.state() if tracker else None,
                     }
                     tmp = ck.with_suffix(".tmp")
-                    tmp.write_text(json.dumps(state))
+                    tmp.write_text(json.dumps(state), encoding="utf-8")
                     tmp.replace(ck)
 
             res = run_match(
@@ -331,7 +335,7 @@ def main() -> None:
             if tracker:
                 row["read"] = {"refreshes": tracker.version, "counts": tracker.summary()}
             report["matches"].append(row)
-            out.write_text(json.dumps(report, indent=2))
+            out.write_text(json.dumps(report, indent=2), encoding="utf-8")
             print(
                 f"{name:8s} {s['bb_per_100']:+8.1f} bb/100  95% CI ±{s['ci95_bb_per_100']:.1f}  "
                 f"hands {s['hands']}  fallback {row['fallback_share']:.1%}  {row['seconds']:.0f}s",
