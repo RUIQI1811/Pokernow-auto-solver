@@ -3,7 +3,7 @@
 # pinned commit and build the tools the sparring opponent needs.
 #   scripts/build_sharingan.sh [target-dir]      (default: ../poker-sharingan)
 # Afterwards: export SHARINGAN_DIR=<target-dir>
-# Then get a blueprint and the card buckets, see docs/phase10-sharingan.md.
+# Then get a blueprint and the card buckets, see docs/sparring-sharingan.md.
 # Upstream runs on Linux / macOS only. On Windows (Git Bash) sharingan-windows.patch adds the
 # file mapping and positioned IO it lacks; the strategy code is untouched.
 set -euo pipefail

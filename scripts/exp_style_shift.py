@@ -159,7 +159,7 @@ def main() -> None:
 
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-opponent-model-proto"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{args.tag}.json").write_text(json.dumps(report, indent=2))
+    (out_dir / f"{args.tag}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"{len(stats)} statistics, threshold log BF {threshold:.1f}")
     for vname, r in report["variants"].items():
         e = r["mean_abs_error_after_switch"]

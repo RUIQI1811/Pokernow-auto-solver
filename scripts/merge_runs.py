@@ -25,7 +25,7 @@ def main() -> None:
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     settings = []
     for f in args.files:
-        data = json.loads(f.read_text())
+        data = json.loads(f.read_text(encoding="utf-8"))
         settings.append(data["settings"])
         for m in data["matches"]:
             chips[m["opponent"]] += m["gto_chips_per_hand"]
@@ -46,7 +46,8 @@ def main() -> None:
         )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
-        json.dumps({"inputs": [str(f) for f in args.files], "settings": settings, "summary": rows}, indent=2)
+        json.dumps({"inputs": [str(f) for f in args.files], "settings": settings, "summary": rows}, indent=2),
+        encoding="utf-8",
     )
 
     lines = [
@@ -62,7 +63,7 @@ def main() -> None:
     table = "\n".join(lines)
     print(table)
     if args.markdown:
-        args.markdown.write_text(table + "\n")
+        args.markdown.write_text(table + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
