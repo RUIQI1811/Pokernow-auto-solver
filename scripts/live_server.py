@@ -69,7 +69,7 @@ def main() -> None:
         "--exact-size",
         action="store_true",
         help="heads-up turn and river: when the opponent bets a size far from the tree's, solve "
-        "again with his real size (docs/phase8-dynamic-size.md; not match-tested yet)",
+        "again with his real size (docs/phase8-dynamic-size.md; did not pass its match)",
     )
     ap.add_argument(
         "--fold-curve",
@@ -81,7 +81,7 @@ def main() -> None:
         "--raise-reads",
         action="store_true",
         help="read the opponent's answers to raises apart from his answers to bets "
-        "(docs/phase8-dynamic-size.md; not match-tested yet)",
+        "(docs/phase8-dynamic-size.md; did not pass its match)",
     )
     ap.add_argument(
         "--pf-reads-aggr",
