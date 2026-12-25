@@ -25,9 +25,10 @@ argument-hint: [任务名或实验名，可选，例如 apai-ring6-r6]
      再 `netstat -ano | findstr LISTENING | findstr <PID>`。注意其中一个属于实盘建议服务。
    - 对每个端口 `curl -s http://127.0.0.1:<端口>/api/status`：
      `"gpu": false` 且 `gpu_note` 里有 `CUDA_ERROR`（常见 `CUDA_ERROR_ALREADY_MAPPED`）
-     就是掉回了 CPU，它不会自己恢复。
-   - 修法（要 Ruiqi 同意）：`schtasks /end /tn <任务>` 再 `schtasks /run /tn <任务>`，会用
-     `--resume` 续跑。**永远不要按名字杀 gto-server。**
+     就是掉回了 CPU。`GTOpenServer` 会在下一次求解前自动重启它，10 分钟最多一次；日志里有
+     `on the CPU again right after a restart` 说明重启没用，多半是游戏或别的任务占着显卡。
+   - 占用结束后还没恢复，才手动修（要 Ruiqi 同意）：`schtasks /end /tn <任务>` 再
+     `schtasks /run /tn <任务>`，会用 `--resume` 续跑。**永远不要按名字杀 gto-server。**
 
 4. **汇报**（中文，几句话）：每个任务在跑 / 已完成 / 停了，GPU 正常与否，预计何时完成，
    以及需要 Ruiqi 做什么（如果有）。
