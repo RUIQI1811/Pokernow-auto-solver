@@ -333,13 +333,20 @@ class GTOpenServer:
         self.client.on_gpu_lost = self.restart
         self.restarts = 0
         self._last_restart = -1e9
+        self._warned = False
 
     def restart(self, min_gap: float = 600.0) -> None:
         """Restart the server (same port, same client), at most once per ``min_gap`` seconds."""
         now = time.monotonic()
         if now - self._last_restart < min_gap:
+            if not self._warned:
+                log.warning(
+                    "gto-server is on the CPU again right after a restart (about 3 times slower): "
+                    "is a game or another job holding the GPU?"
+                )
+                self._warned = True
             return
-        self._last_restart = now
+        self._last_restart, self._warned = now, False
         log.warning("gto-server fell back to the CPU: restarting it")
         self.stop()
         self.start()
@@ -347,6 +354,9 @@ class GTOpenServer:
 
     def start(self, wait: float = 30.0) -> GTOpenClient:
         env = dict(os.environ, PORT=str(self.port), GTOPEN_HOST="127.0.0.1")
+        nvrtc = self.root / ".cuda-nvrtc" / "nvidia" / "cuda_nvrtc" / "bin"
+        if nvrtc.is_dir():  # GTOpen's own copy on Windows; without it on PATH it solves on the CPU
+            env["PATH"] = str(nvrtc) + os.pathsep + env.get("PATH", "")
         if self.threads:
             env["SOLVER_THREADS"] = str(self.threads)
         self.proc = subprocess.Popen(
