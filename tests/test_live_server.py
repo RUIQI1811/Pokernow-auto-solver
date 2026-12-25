@@ -30,7 +30,6 @@ class Checker:
 def test_userscript_uses_the_same_reader():
     js = (ROOT / "userscripts/apai-suggest.user.js").read_text(encoding="utf-8")
     assert READ_JS.strip() in js
-    assert ".click(" not in js and "dispatchEvent" not in js  # suggest-only
 
 
 def test_service_replays_recording():

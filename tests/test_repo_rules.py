@@ -5,6 +5,7 @@ CLAUDE.md says which rule each check stands for."""
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -88,3 +89,22 @@ def test_text_io_names_its_encoding():
 )
 def test_the_encoding_check_itself(line, ok):
     assert text_io_without_encoding(line) == ([] if ok else [1])
+
+
+# -------------------------------------------------------------------- suggest-only
+ACTS_ON_A_PAGE = re.compile(
+    r"\.click\(|dispatchEvent|(?:import|from)\s+(?:playwright|selenium|pyautogui|pynput|pydirectinput)"
+)
+
+
+def test_nothing_can_act_on_the_table():
+    """Ruiqi clicks every action himself. An automatic mode was built once (e10b245) and
+    dropped; its remains stayed importable for three weeks."""
+    report(
+        [
+            f"{p.relative_to(ROOT)}:{n}: suggest-only: show the suggestion instead of acting on the page"
+            for p in files(("src", "scripts", "userscripts"), ".py", ".js")
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if ACTS_ON_A_PAGE.search(line)
+        ]
+    )
