@@ -1,0 +1,15 @@
+[package]
+name = "multiway_cfr"
+version = "0.1.0"
+edition = "2021"
+description = "Fast three-player postflop CFR for the value network (docs/phase10-value-net.md)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+
+[workspace]
