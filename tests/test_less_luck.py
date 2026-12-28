@@ -161,3 +161,30 @@ def test_script_reports_both_scores(tmp_path, capsys):
     pooled = report["pairs"]["B-A"]["pooled"]
     assert set(pooled) == {"won", "less_luck"}
     assert pooled["less_luck"]["ci95"] < pooled["won"]["ci95"]
+
+
+def test_a_planted_leak_is_found_and_chance_is_not(tmp_path, capsys):
+    rng, scores = random.Random(0), []
+    posts = [["preflop", 1, "post_bb", 2, 2, False], ["preflop", 0, "post_sb", 1, 1, False]]
+    limp = [*posts, ["preflop", 0, "call", 1, 2, False], ["preflop", 1, "check", 0, 2, False]]
+    plays = {
+        "A": ([*posts, ["preflop", 0, "raise", 5, 6, False]], [*limp, ["flop", 0, "check", 0, 0, False]]),
+        "B": ([*posts, ["preflop", 0, "call", 1, 2, False]], [*limp, ["flop", 0, "bet", 3, 3, False]]),
+    }
+    for seed in ("s0", "s10"):
+        for arm, (preflop, flop) in plays.items():
+            rows = []
+            for i in range(200):
+                actions = flop if i % 2 else preflop
+                rows.append({"index": i, "players": ["gto", "tag_v3"], "button": 0, "actions": actions})
+                leak = -5 if arm == "B" and i % 2 else 0
+                score = {"seed": seed, "bot": "tag_v3", "index": i, "arm": arm}
+                scores.append({**score, "less_luck": rng.gauss(leak, 5)})
+            text = "\n".join(map(json.dumps, rows))
+            (tmp_path / f"{arm}-{seed}.tag_v3.hands.jsonl").write_text(text, encoding="utf-8")
+    path = tmp_path / "scores.jsonl"
+    path.write_text("\n".join(map(json.dumps, scores)), encoding="utf-8")
+    out = run("diag_where.py", path, "--a", tmp_path / "A", "--b", tmp_path / "B", capsys=capsys)
+    confirmed = [line for line in out.splitlines() if "CONFIRMED" in line]
+    assert any(line.startswith("1 flop: check -> mid bet") for line in confirmed)
+    assert not any("preflop" in line.split("  ")[0] for line in confirmed)

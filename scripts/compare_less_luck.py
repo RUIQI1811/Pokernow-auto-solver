@@ -70,6 +70,7 @@ def main() -> None:
     ap.add_argument("--big-blind", type=int, default=2)
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--scores", type=Path, default=None, help="also write every hand's scores (JSON lines)")
     args = ap.parse_args()
 
     runs = {name: dict(r.split("=", 1) for r in rest) for name, *rest in args.arm}
@@ -104,6 +105,22 @@ def main() -> None:
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     with ProcessPoolExecutor(args.workers) as pool:
         scored = list(pool.map(score_deck, jobs, chunksize=8))
+
+    if args.scores:
+        rows = [
+            {
+                "seed": j[0],
+                "bot": j[1],
+                "index": hand["index"],
+                "arm": arm,
+                "won": w,
+                "less_luck": round(f, 3),
+            }
+            for j, s in zip(jobs, scored, strict=True)
+            for arm in names
+            for hand, (w, f) in zip(j[3][arm], s[arm], strict=True)
+        ]
+        args.scores.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
     per_deck, per_hand = 100 / args.big_blind / 2, 100 / args.big_blind
     report: dict = {"decks": len(jobs), "arms": {}, "pairs": {}}
