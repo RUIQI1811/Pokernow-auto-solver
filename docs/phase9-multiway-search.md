@@ -318,6 +318,35 @@ over 10 s fails the arm. Results in `experiments\multiway-v3-new`.
 
 Either way it goes live only if Ruiqi says so, with a switch to turn it off.
 
+### Result for new opponents (2026-12-24, 15:43-18:20 PC time): both arms passed
+
+| Table | multiway hands | search − rule, bb per multiway hand | search with 100-hand reads − rule |
+| --- | --- | --- | --- |
+| soft | 1000 | +0.50 ± 1.45 | +1.10 ± 1.38 |
+| mixed | 1002 | +1.53 ± 1.44 | +0.98 ± 1.39 |
+| hard | 1000 | +1.21 ± 1.77 | +1.80 ± 1.79 |
+| **all** | **3002** | **+1.08 ± 0.90** | **+1.29 ± 0.88** |
+| bb/100 over all hands | | +4.8 | +5.7 |
+
+* **By the rule: both good, so the search can be used from the first hand.** Both pooled intervals are above 0, no program
+  error, no stop; decisions took about 1.2 s on average, 6.9 s at most.
+* It is close. The three tables were dealt from the same seed; with equal deck numbers counted as one group the errors are
+  ± 0.99 and ± 0.97, still above 0 (lowest: +0.09 for the search without reads).
+* With every hand capped at ±20 bb: +0.36 ± 0.32 and +0.40 ± 0.32. So most of the mean comes from big pots, but not from a few of
+  them: without the ten largest differences both means are higher (+1.28 and +1.53).
+* Reads from 100 hands against none: +0.21 ± 0.53, no difference to be seen. With reads from 500 hands (other decks) the gain over the rule was
+  +2.54 ± 0.98.
+* The search gave up 72-107 hands per table, those with four or more on the flop.
+
+What it does not show: only six seats and 100bb were played, against bots that never adapt.
+
+### In the live server (off until merged)
+
+`live_server.py --multiway-search` (default on; `--no-multiway-search` is the old rule), passed on to the agent for 3+ players with the live reads.
+Not live until Ruiqi says so, this branch is merged, and the server on the PC is updated and restarted.
+Tried in the cloud through the live agent itself, 4 seats, v3 bots, heads-up solves left out: 376 hands with the search, 24 searched decisions,
+no errors, slowest 6.6 s.
+
 ### Against the Pluribus copy (written before the run, not started)
 
 A second, stronger opponent for later: the multiway search against five Sharingan

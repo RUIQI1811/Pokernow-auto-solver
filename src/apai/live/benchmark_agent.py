@@ -34,6 +34,8 @@ class BenchmarkAgent:
     :class:`~apai.agents.gto_hu.HeadsUpGtoAgent`); not used with more players.
     ``fold_curve``: his fold share follows the bet size (see :class:`ReadTracker`).
     ``raise_reads``: his answers to raises are read apart from his answers to bets (same place).
+    ``multiway_search``: with three players on the flop, solve the street instead of using the
+    multiway rule (docs/phase9-multiway-search.md).
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
     more than two players dealt in, the 6-max agent with reads (docs/phase7-six-max.md,
     adopted 2026-12-17) plays from the save for that size. A size without a save gets no
@@ -60,6 +62,7 @@ class BenchmarkAgent:
         exact_size: bool = False,
         fold_curve: bool = False,
         raise_reads: bool = False,
+        multiway_search: bool = False,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -71,6 +74,7 @@ class BenchmarkAgent:
         self.exact_size = exact_size
         self.fold_curve = fold_curve
         self.raise_reads = raise_reads
+        self.multiway_search = multiway_search
         self.pf_reads_aggr = pf_reads_aggr
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
@@ -157,6 +161,7 @@ class BenchmarkAgent:
                     preflop,
                     refresh=self.refresh,
                     first_read=self.first_read,
+                    multiway_search=self.multiway_search,
                     tracker_factory=self.tracker,
                     trust=TRUST,
                     later_cards=0,
