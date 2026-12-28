@@ -1,0 +1,73 @@
+# Phase 12: a comparison with less luck in it
+
+A match of 5,700 decks leaves ±24 to ±28 bb/100 of luck. Four changes in a row ended within 5 bb/100 of zero, so the
+matches could not say whether any of them helps. More hands are the slow way out: half the interval costs four times the hands.
+
+## Idea
+
+We know exactly how the `_v3` bots play (`apai.agents.human_like`): for any hand they could hold, the chance of every
+action can be calculated. So after a match, the saved hands can be scored again without most of the luck:
+
+1. **The bot's cards.** Instead of the one hand it held, take all hands it could hold there, each weighted by how likely the
+   bot would have played it this way, and average our result over them.
+2. **The cards to come.** At every flop, turn and river card, take out the part of the result that came from this card
+   being better or worse for us than the average card.
+3. **The bot's choice.** At every action of the bot, take out the part that came from this action being better or worse
+   for us than its average action. If we go all-in and the bot folds 60% of the time, we score 60% of the pot
+   and 40% of the call, whatever it did this time.
+
+Points 2 and 3 subtract a term whose average is exactly zero, whatever estimate of the situation's worth is used. A bad
+estimate removes less luck but does not shift the result. (Known as AIVAT, Burch et al. 2018, and "imaginary observations",
+Bowling et al. 2008.) The bot's hidden cards are used for scoring after the match only, never for a decision.
+
+What stays: the luck in our own random choices, and which situations come up.
+
+It works only against bots whose chances are known: `_v3`, not the rule-based `_v2` bots, not people.
+
+## Check (decided before running)
+
+On the finished runs `L3`, `G3`, `R3` of phase 11 (six `_v3` bots, seeds 0 and 10, `--from-deck 25`). In the cloud, no new hands.
+
+* **The bot's chances are right:** for given situations they match how often the real bot code does each thing (unit test), and
+  in every saved hand the bot's own action is possible with the hand it held.
+* **No shift:** new score minus old score, averaged over the hands of each run, is 0 within its 95% interval, for each of the three.
+* **Less luck:** the interval of the paired differences L3 − G3, R3 − L3 and R3 − G3 shrinks. Below 30% it is not worth using.
+* **Same conclusion:** each new difference lies inside the old interval. It may decide more, because its own interval is narrower.
+* If all four hold, new matches against `_v3` bots report both scores and the new one decides, with the same rule (mean > 0,
+  lower bound ≥ −20). The decisions already made on `L3` and `R3` stay: their rule was set on the old score, and
+  the new numbers are reported next to them.
+
+## Result (2026-12-28)
+
+`scripts/compare_less_luck.py` on the 34,200 hands of the three runs, about 20 minutes on 4 cloud cores.
+
+| bb/100 | old score | new score | interval |
+|---|---|---|---|
+| **L3 − G3** (live − plain GTO) | +3.6 ±28.0 | **−1.4 ±12.5** | 55% narrower |
+| **R3 − L3** (new read − live) | −3.7 ±23.7 | **−3.7 ±10.1** | 57% narrower |
+| **R3 − G3** (new read − plain GTO) | −0.0 ±23.3 | **−5.1 ±11.5** | 51% narrower |
+
+| new score by bot | L3 − G3 | R3 − L3 |
+|---|---|---|
+| nit / tag | +9.6 ±28.0 / −13.3 ±22.9 | −0.9 ±17.5 / −1.3 ±21.7 |
+| lag / station | +28.6 ±32.2 / +9.5 ±32.0 | −10.3 ±25.9 / −3.2 ±27.5 |
+| maniac / passive | −18.0 ±41.0 / −24.9 ±23.9 | −15.5 ±34.1 / +9.1 ±18.4 |
+
+All four points of the check hold:
+
+* **The bot's chances are right.** They match 1,200 draws of the real bot code in six situations (`tests/test_less_luck.py`), and
+  no saved hand holds an action the bot could not have taken. (An early version was wrong where a fitted bluff share is above 1; the
+  comparison with the bot code found it before any run was scored.)
+* **No shift:** new minus old score is −1.3 ±32.7 (`L3`), +3.8 ±23.7 (`G3`), −1.3 ±27.7 (`R3`). These intervals are wide, since they
+  carry the luck of the old score. The sharper proof is the test that an all-in scores exactly the same whether the bot folds,
+  or calls and wins.
+* **Less luck:** intervals 51% to 57% narrower, worth 4 to 5 times as many hands.
+* **Same conclusion:** every new difference lies inside the old interval, and the rule (mean > 0, lower bound ≥ −20) is missed
+  by `L3` − `G3` and `R3` − `L3` on both scores.
+
+**What it adds.** Against people-like bots the reads of live are worth between −14 and +11 bb/100, so the +203 and +23 seen
+on older bots do not carry over. They cost nothing we can see either: live stays. The plain win rates are
++11.3 ±14.8 for live, +12.8 ±12.9 for plain GTO, +7.7 ±14.2 for the new read.
+
+**From now on** matches against `_v3` bots report both scores, and the new one decides. With 5,700 decks it sees
+differences of about 12 bb/100 where the old one needed about 25.

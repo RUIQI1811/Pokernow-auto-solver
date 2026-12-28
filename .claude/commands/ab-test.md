@@ -41,6 +41,10 @@ python scripts/compare_runs.py \
   --from-deck 25 --out experiments/<实验名>/compare.json
 ```
 
+对手是 `_v3` 机器人的单挑对战，再跑 `scripts/compare_less_luck.py`（用法见文件开头）：它去掉大部分
+运气，误差约为一半。两个分数都要写，以它为准（`docs/phase12-low-variance-compare.md`）。
+其他机器人只能用 `compare_runs.py`。
+
 （6 人桌用 `scripts/compare_ring.py <A> <B>`。两组不能配对时脚本会停下并说明原因；
 `--allow-partial` 只用来中途看一眼，不能拿来做决定。）记下：合并均值和 95% CI（含 bootstrap）、
 每个种子、每个机器人、≥50bb 大注的手数和输赢、健康情况（重试次数、求解错误、fallback、
