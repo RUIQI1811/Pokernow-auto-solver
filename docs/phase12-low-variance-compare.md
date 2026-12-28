@@ -87,3 +87,29 @@ differences of about 12 bb/100 where the old one needed about 25.
 * Known beforehand: the old scores of both seeds were cut by (1) in phase 11, so seed 10 is not entirely unseen for that
   cut. Nothing was picked from it here.
 * No confirmed situation means no change is proposed.
+
+### Result (2026-12-28)
+
+`compare_less_luck.py --scores`, then `scripts/diag_where.py`. The hands were played differently in 3,122 of 11,400 cases.
+
+**No losing situation is confirmed, so no change is proposed.** 60 situations had 40 or more hands on seed 0. Numbers are
+what a situation adds to the total, in bb/100:
+
+| | candidates (seed 0) | seed 0 | seed 10 | corrected p |
+|---|---|---|---|---|
+| live loses | river, against station | −4.4 | −2.5 | 0.21 |
+| | river, on the button | −8.4 | −3.6 | 0.24 |
+| | river, caller, nothing to call | −3.6 | −2.9 | 0.24 |
+| | river, single raised pot | −6.5 | −3.5 | 0.24 |
+| **live wins** | **turn, in the big blind** | **+9.3** | **+11.0** | **0.016** |
+| | turn, check → all-in bet | +4.8 | +1.4 | 0.68 |
+| | turn, reads from 600 hands or more | +11.0 | +2.8 | 0.68 |
+| | turn, against station | +8.0 | +1.6 | 0.68 |
+
+* **Confirmed: the reads earn money on the turn in the big blind**, about 10 bb/100 of all hands.
+* **A lead, not a finding: the river.** All four losing candidates are river situations and overlap. The whole river, a cut made
+  after seeing this table, comes to −9.4 ±7.8 on seed 0 and −5.7 ±7.0 on seed 10 (both: −7.6 ±5.2). The turn is +8.9 ±9.2,
+  the flop −2.7 ±6.4. So the reads may win on the turn and give it back on the river. These hands suggested the idea, so they
+  cannot prove it.
+* The test for it needs no new code: `--offset-streets flop,turn` (reads everywhere but on the river) against live, on **new seeds**.
+  The most to expect is a few bb/100. Two new seeds would leave about ±5, so a gain of that size could still be missed.
