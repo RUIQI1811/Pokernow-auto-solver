@@ -113,3 +113,37 @@ what a situation adds to the total, in bb/100:
   cannot prove it.
 * The test for it needs no new code: `--offset-streets flop,turn` (reads everywhere but on the river) against live, on **new seeds**.
   The most to expect is a few bb/100. Two new seeds would leave about ±5, so a gain of that size could still be missed.
+
+## Test: the river without the read (decided before running, 2026-12-28)
+
+Ruiqi chose to test the river lead on his PC. Question: does live do better on the river against the `_v3` bots when it plays
+plain GTO there and keeps the reads on the flop and turn?
+
+**Why not simply replay seeds 0 and 10 against the old `L3`.** The lead was picked because `L3` looked bad on the river on those
+decks. Part of that is luck, and the same luck would sit in `L3` again: the new arm would look better than it is. So both arms are
+played on **new decks** (seeds 20 and 30), and the old hands are not added to the result.
+
+**How.** `gto_vs_bots.py --river-replays 6`. One match with the live settings supplies the hands. Each hand that reaches the river
+with a read is taken back to the end of its turn and finished on 6 other river cards by two arms, from the same ranges and with
+the same random numbers:
+
+* `live`: the river with the read, as now;
+* `gto`: the river without it, what `--offset-streets flop,turn` would play.
+
+The match costs about as much as one arm, because the river is a tenth of its time, and six cards per hand average out much of the
+luck. Known limits: the bot's hand stays the same in all replays (the new score averages over what it could hold); the reads are
+those of the live arm in both (the bots never adapt, so the other arm's reads would differ only by chance); heads-up, 100 bb.
+
+**Size.** Six `_v3` bots × 500 decks × seeds 20 and 30, counted from deck 25: 5,700 decks, 11,400 hands.
+
+**Rule.** `gto` − `live`, new score, `compare_rivers.py --from-deck 25`, in bb/100 over all hands. One look, after both seeds are finished:
+
+| 95% interval | meaning | what follows |
+|---|---|---|
+| all above 0 | the river read costs chips | ask Ruiqi to switch it off on the river |
+| contains 0 | not shown | live stays, the lead is dropped, no further match on it |
+| all below 0 | the river read earns chips | live stays |
+
+This is stricter than the usual rule (mean > 0, lower bound ≥ −20), because the lead was picked from many cuts and nothing larger
+than a few bb/100 is expected: the usual rule would pass almost any result. The seeds and the bots are reported one by one, but do
+not decide. A crash that `--resume` cannot repair voids the test.

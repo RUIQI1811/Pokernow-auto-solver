@@ -10,6 +10,7 @@ the bot's program, which no agent may do.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -124,17 +125,22 @@ class _Replay:
         return Action(kind, to if kind in (ActionKind.BET, ActionKind.RAISE) else None)
 
 
+def stacked_deck(hole_cards: dict[int, Sequence[str]], button: int, board: Sequence[str]) -> list[str]:
+    """A deck, top first, that deals these cards heads-up; board cards not given are any others."""
+    first, second = hole_cards[(button + 1) % 2], hole_cards[button]
+    used = {*first, *second, *board}
+    spare = [c for c in CARDS if c not in used]
+    full = [*board, *spare[: 5 - len(board)]]
+    burn = spare[5:8]
+    dealt = [first[0], second[0], first[1], second[1]]
+    dealt += [burn[0], *full[:3], burn[1], full[3], burn[2], full[4]]
+    return dealt + [c for c in CARDS if c not in dealt]
+
+
 def replay(record: dict, stack: int = 200) -> tuple[HandHistory, list[Observation]]:
     """The hand of a ``--save-hands`` line, and what the player to act saw at each decision."""
     names, button = record["players"], record["button"]
-    first, second = ([*record["hole_cards"][str(s)]] for s in ((button + 1) % 2, button))
-    used = {*first, *second, *record["board"]}
-    spare = [c for c in CARDS if c not in used]
-    board = [*record["board"], *spare[: 5 - len(record["board"])]]
-    burn = spare[5:8]
-    dealt = [first[0], second[0], first[1], second[1]]
-    dealt += [burn[0], *board[:3], burn[1], board[3], burn[2], board[4]]
-    deck = dealt + [c for c in CARDS if c not in dealt]
+    deck = stacked_deck({int(s): c for s, c in record["hole_cards"].items()}, button, record["board"])
     todo = [(ActionKind(a[2]), a[4]) for a in record["actions"] if not a[2].startswith("post_")]
     views: list[Observation] = []
     table = Table(TableConfig(n_players=2, starting_stack=stack))
