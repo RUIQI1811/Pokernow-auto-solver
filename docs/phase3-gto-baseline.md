@@ -129,8 +129,7 @@ GitHub 机器上每次翻牌求解平均 50–95 秒，6 个任务共用约 4.6 
 
 ## 长时间运行
 
-长时间运行（建翻牌库、大样本对局）都在用户自己的电脑（RTX 4060）上跑，不用 GitHub Actions。
-按分片运行 `scripts/gto_vs_bots.py`（`--flop-library`、`--tag`、`--out-dir`），每轮结束用 `scripts/merge_runs.py` 合并。
+在哪里跑、怎么启动见 `CLAUDE.md`「长任务」。按分片运行 `scripts/gto_vs_bots.py`（`--flop-library`、`--tag`、`--out-dir`），每轮结束用 `scripts/merge_runs.py` 合并。
 
 ## 运行
 
@@ -140,4 +139,5 @@ pytest                                  # 没有 GTOpen 时，3 个集成测试�
 python scripts/gto_vs_bots.py --decks 200 --tag baseline
 ```
 
-GPU 版 GTOpen 需要能找到 CUDA 的 nvrtc 库（见 GTOpen 的 `start.sh`），`GTOpenServer` 会把当前环境变量原样传给它。
+GPU 版 GTOpen 需要能找到 CUDA 的 nvrtc 库（见 GTOpen 的 `start.sh`）。Windows 上
+GTOpen 自带的 `.cuda-nvrtc` 由 `GTOpenServer` 自动加进 PATH；其余环境变量原样传给它。

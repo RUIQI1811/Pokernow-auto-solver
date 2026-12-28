@@ -73,14 +73,14 @@ def run_ts(ts_dir: Path, ts_bin: Path, board: str, pot: float, stack: float) -> 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "out.json"
         cfg = Path(tmp) / "in.txt"
-        cfg.write_text(ts_config(board, pot, stack, out))
+        cfg.write_text(ts_config(board, pot, stack, out), encoding="utf-8")
         t = time.monotonic()
         log = subprocess.run(
             [str(ts_bin), "-i", str(cfg)], cwd=ts_dir, capture_output=True, text=True, check=True
         ).stdout
         secs = time.monotonic() - t
         expl = [ln for ln in log.splitlines() if "exploitability" in ln.lower()]
-        return json.loads(out.read_text()), secs, (expl[-1].strip() if expl else "")
+        return json.loads(out.read_text(encoding="utf-8")), secs, (expl[-1].strip() if expl else "")
 
 
 def run_gtopen(client: GTOpenClient, board: str, pot: float, stack: float) -> tuple[dict, dict, float]:
@@ -186,7 +186,8 @@ def main() -> None:
         json.dumps(
             {"settings": {"bet": BET, "raise": RAISE, "accuracy_pct": ACCURACY_PCT}, "spots": results},
             indent=2,
-        )
+        ),
+        encoding="utf-8",
     )
     print("wrote", out)
 

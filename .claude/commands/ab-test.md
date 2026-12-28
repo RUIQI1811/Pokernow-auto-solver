@@ -15,14 +15,14 @@ argument-hint: <要测的改动或参数，例如 "--pf-reads-aggr 0.6,0.7">
 - 在对应的 `docs/phase*.md`（没有就新建）写一节「Check (decided before running)」：
   两组的完整命令、样本量、比较方法和采用标准
   （**合并 B − A 均值 > 0 且 95% CI 下限 ≥ −20 bb/100，无崩溃**），以及已知的偏差或风险。
-- 改动如果需要新代码：从 `claude/project-thread-98ey6t` 拉分支，先写测试，
-  `uv run ruff check src tests scripts && uv run ruff format --check src tests scripts && uv run pytest`
+- 改动如果需要新代码：从 `claude/project-thread-98ey6t` 拉分支，先写测试，`uv run pytest`
   全过后推上去开 draft PR（base = 98ey6t）。
 
 ## 2. 在 Ruiqi 电脑上跑（先问）
 
 - **开跑前在线程里问 Ruiqi**，说清楚要跑什么、预计多久、会不会占 GPU（他可能在玩游戏）。
-- 单挑对战默认：6 个机器人 × `--decks 500` × 种子 `--seed 0` 和 `--seed 10`，
+- 单挑对战默认：6 个 `_v2` 机器人（`--opponents nit_v2,tag_v2,lag_v2,station_v2,maniac_v2,passive_v2`，
+  `compare_runs.py` 也要加同样的 `--opponents`；不用旧版）× `--decks 500` × 种子 `--seed 0` 和 `--seed 10`，
   加 `--hand-seeds --save-hands`，每个种子一个 `--tag`（例如 `XX-s0`、`XX-s10`），
   `--out-dir experiments\<实验名>`。6 人桌用 `scripts/ring_vs_bots.py`。
 - 用 PC 上的 worktree（先 `git fetch` + checkout 到 PR 的新提交），`.venv` 用 worktree 自己的。
@@ -41,7 +41,8 @@ python scripts/compare_runs.py \
   --from-deck 25 --out experiments/<实验名>/compare.json
 ```
 
-（6 人桌用 `scripts/compare_ring.py <A> <B>`。）记下：合并均值和 95% CI（含 bootstrap）、
+（6 人桌用 `scripts/compare_ring.py <A> <B>`。两组不能配对时脚本会停下并说明原因；
+`--allow-partial` 只用来中途看一眼，不能拿来做决定。）记下：合并均值和 95% CI（含 bootstrap）、
 每个种子、每个机器人、≥50bb 大注的手数和输赢、健康情况（重试次数、求解错误、fallback、
 每手耗时）。
 

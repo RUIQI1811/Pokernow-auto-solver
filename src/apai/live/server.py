@@ -42,11 +42,6 @@ class LatestSource:
             return self._snap
 
 
-class _NoClicks:
-    def press(self, command, legal) -> None:
-        raise RuntimeError("suggest-only")
-
-
 class SuggestService:
     def __init__(self, agent, poll_seconds: float = 0.15) -> None:
         self.source = LatestSource()
@@ -54,7 +49,7 @@ class SuggestService:
         self.text = ""
         self._shown_key = None
         self._lock = threading.Lock()
-        self.session = LiveSession(self.source, _NoClicks(), agent, mode="suggest", show=self._show)
+        self.session = LiveSession(self.source, agent, show=self._show)
         self.poll_seconds = poll_seconds
         self._last_hand: str | None = None
         self._stop = threading.Event()

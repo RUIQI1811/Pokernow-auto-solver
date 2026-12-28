@@ -85,6 +85,17 @@ def main() -> None:
         default=None,
         help="play the top action for sure when the solve gives it at least this share",
     )
+    ap.add_argument(
+        "--exact-size",
+        action="store_true",
+        help="turn and river: solve again with the opponent's real bet size when the tree lacks it",
+    )
+    ap.add_argument(
+        "--bot-bet-sizes",
+        default="",
+        help="the bot opens postflop betting with a random one of these pot fractions instead of "
+        "its own size (e.g. 0.08,0.15,0.25,1.5,2)",
+    )
     ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
     ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
@@ -115,6 +126,18 @@ def main() -> None:
         default=0.0,
         help="offset, with --size-buckets: a size with little data starts from the all-sizes "
         "read, weighing as this many chances (0: no read until the size has its own)",
+    )
+    ap.add_argument(
+        "--fold-curve",
+        action="store_true",
+        help="offset: the read's fold share facing a bet follows the bet size, along one curve "
+        "per opponent (apai.modeling.fold_curve)",
+    )
+    ap.add_argument(
+        "--raise-reads",
+        action="store_true",
+        help="offset: read the opponent's answers to raises apart from his answers to bets, and let "
+        "his raising hands call an all-in",
     )
     ap.add_argument(
         "--relative-reads",
@@ -201,7 +224,7 @@ def main() -> None:
         "matches": [],
     }
     if args.resume and out.exists():
-        report["matches"] = json.loads(out.read_text())["matches"]
+        report["matches"] = json.loads(out.read_text(encoding="utf-8"))["matches"]
     done = {m["opponent"] for m in report["matches"]}
 
     server = (
@@ -219,6 +242,7 @@ def main() -> None:
                 iterations=iters,
                 beyond_tree=not args.no_beyond_tree,
                 pure_above=args.pure_above,
+                exact_size=args.exact_size,
                 flop_tree=TREES[args.tree][0],
                 later_tree=TREES[args.tree][1],
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
@@ -231,6 +255,8 @@ def main() -> None:
                     first_read=args.first_read,
                     by_size=args.size_buckets,
                     size_prior=args.size_prior,
+                    fold_curve=args.fold_curve,
+                    raise_reads=args.raise_reads,
                 )
                 gto = OffsetGtoAgent(
                     client,
@@ -252,6 +278,8 @@ def main() -> None:
             else:
                 gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
+            if args.bot_bet_sizes:
+                opp.bet_sizes = [float(x) for x in args.bot_bet_sizes.split(",")]
             if name in done:
                 print(f"{name:8s} already in {out.name}, skipped", flush=True)
                 continue
@@ -260,7 +288,7 @@ def main() -> None:
             chips: list[int] = []
             spent = 0.0
             if args.resume and ck.exists():
-                saved = json.loads(ck.read_text())
+                saved = json.loads(ck.read_text(encoding="utf-8"))
                 chips, spent = saved["chips"], saved["seconds"]
                 gto.stats.update(saved["agent_stats"])
                 if tracker and saved.get("tracker"):
@@ -269,7 +297,11 @@ def main() -> None:
             start_deck = len(chips) // 2
             t = time.monotonic()
 
-            hands_file = (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a") if args.save_hands else None
+            hands_file = (
+                (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a", encoding="utf-8")
+                if args.save_hands
+                else None
+            )
             last_stats = dict(gto.stats)
 
             def on_hand(
@@ -302,7 +334,7 @@ def main() -> None:
                         "tracker": tracker.state() if tracker else None,
                     }
                     tmp = ck.with_suffix(".tmp")
-                    tmp.write_text(json.dumps(state))
+                    tmp.write_text(json.dumps(state), encoding="utf-8")
                     tmp.replace(ck)
 
             res = run_match(
@@ -331,7 +363,7 @@ def main() -> None:
             if tracker:
                 row["read"] = {"refreshes": tracker.version, "counts": tracker.summary()}
             report["matches"].append(row)
-            out.write_text(json.dumps(report, indent=2))
+            out.write_text(json.dumps(report, indent=2), encoding="utf-8")
             print(
                 f"{name:8s} {s['bb_per_100']:+8.1f} bb/100  95% CI ±{s['ci95_bb_per_100']:.1f}  "
                 f"hands {s['hands']}  fallback {row['fallback_share']:.1%}  {row['seconds']:.0f}s",

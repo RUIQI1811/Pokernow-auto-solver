@@ -66,6 +66,24 @@ def main() -> None:
         "(docs/phase6-preflop-range.md; --no-pf-reads: the GTO range)",
     )
     ap.add_argument(
+        "--exact-size",
+        action="store_true",
+        help="heads-up turn and river: when the opponent bets a size far from the tree's, solve "
+        "again with his real size (docs/phase8-dynamic-size.md; did not pass its match)",
+    )
+    ap.add_argument(
+        "--fold-curve",
+        action="store_true",
+        help="the read's fold share grows with the bet size, along one curve per opponent "
+        "(docs/phase8-dynamic-size.md; did not pass its match)",
+    )
+    ap.add_argument(
+        "--raise-reads",
+        action="store_true",
+        help="read the opponent's answers to raises apart from his answers to bets "
+        "(docs/phase8-dynamic-size.md; did not pass its match)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -112,6 +130,9 @@ def main() -> None:
                 size_prior=args.size_prior,
                 pf_reads=args.pf_reads,
                 pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+                exact_size=args.exact_size,
+                fold_curve=args.fold_curve,
+                raise_reads=args.raise_reads,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

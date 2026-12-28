@@ -31,7 +31,7 @@ STREETS = ("preflop", "flop", "turn", "river")
 
 def load(path: Path) -> dict[int, dict]:
     hands: dict[int, dict] = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             h = json.loads(line)
             hands[h["index"]] = h  # a resumed run can repeat a hand: keep the last
@@ -124,7 +124,7 @@ def main() -> None:
     }
     text = json.dumps(report, indent=2)
     if args.out:
-        args.out.write_text(text)
+        args.out.write_text(text, encoding="utf-8")
     print(text)
 
 

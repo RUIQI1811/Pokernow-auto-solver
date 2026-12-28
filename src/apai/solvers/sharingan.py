@@ -6,7 +6,7 @@ We use it only as a sparring opponent in simulation. It runs as a separate proce
 127.0.0.1; none of its code is copied here.
 
 The server is stateless: each request carries our cards, the board and the public history.
-Pin the commit with ``scripts/build_sharingan.sh``; setup is in docs/phase10-sharingan.md.
+Pin the commit with ``scripts/build_sharingan.sh``; setup is in docs/sparring-sharingan.md.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ class SharinganServer:
         self.blueprint = Path(blueprint)
         for p in (self.binary, self.buckets, self.blueprint):
             if not p.exists():
-                raise SharinganError(f"{p} not found (see docs/phase10-sharingan.md)")
+                raise SharinganError(f"{p} not found (see docs/sparring-sharingan.md)")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]

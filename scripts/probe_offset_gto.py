@@ -197,7 +197,7 @@ def main() -> None:
                             ),
                             flush=True,
                         )
-                        args.out.write_text(json.dumps(report, indent=1))
+                        args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

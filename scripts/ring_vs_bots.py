@@ -9,7 +9,7 @@ plays every position with the same cards. Run once per arm on the same --seed:
   python scripts/ring_vs_bots.py --hero tag --decks 500 --tag TAG6
 
   # sparring partner: a third-party Pluribus re-implementation in any bot seat, or as the
-  # hero for a reference (docs/phase10-sharingan.md; needs SHARINGAN_DIR and a blueprint)
+  # hero for a reference (docs/sparring-sharingan.md; needs SHARINGAN_DIR and a blueprint)
   python scripts/ring_vs_bots.py --hero offset --lineups "strong=sharingan,tag,lag,nit,sharingan" \
       --sharingan-blueprint B-local-2e10.plcp --sharingan-sizing local --tag R6S
 
@@ -145,7 +145,7 @@ def main() -> None:
         "lineups": [],
     }
     if args.resume and out.exists():
-        report["lineups"] = json.loads(out.read_text())["lineups"]
+        report["lineups"] = json.loads(out.read_text(encoding="utf-8"))["lineups"]
     done = {m["lineup"] for m in report["lineups"]}
 
     use_gto = args.hero in ("gto", "offset")
@@ -159,7 +159,7 @@ def main() -> None:
         server = nullcontext(None)
     if args.hero == SHARINGAN or any(SHARINGAN in bots for _, bots in lineups):
         if not args.sharingan_blueprint:
-            raise SystemExit("a 'sharingan' seat needs --sharingan-blueprint (docs/phase10-sharingan.md)")
+            raise SystemExit("a 'sharingan' seat needs --sharingan-blueprint (docs/sparring-sharingan.md)")
         spar_server = SharinganServer(
             args.sharingan_blueprint, args.sharingan_sizing, search=args.sharingan_search
         )
@@ -224,7 +224,7 @@ def main() -> None:
             chips: list[int] = []
             spent = 0.0
             if args.resume and ck.exists():
-                saved = json.loads(ck.read_text())
+                saved = json.loads(ck.read_text(encoding="utf-8"))
                 chips, spent = saved["chips"], saved["seconds"]
                 stats.update(saved["agent_stats"])
                 if saved.get("reads") and hasattr(hero, "restore_reads"):
@@ -233,7 +233,11 @@ def main() -> None:
             start_deck = len(chips) // n_players
             chips = chips[: start_deck * n_players]
             t = time.monotonic()
-            hands_file = (out_dir / f"{args.tag}.{lname}.hands.jsonl").open("a") if args.save_hands else None
+            hands_file = (
+                (out_dir / f"{args.tag}.{lname}.hands.jsonl").open("a", encoding="utf-8")
+                if args.save_hands
+                else None
+            )
             last = dict(stats)
 
             def on_hand(
@@ -266,7 +270,7 @@ def main() -> None:
                         "reads": hero.reads_state() if hasattr(hero, "reads_state") else None,
                     }
                     tmp = ck.with_suffix(".tmp")
-                    tmp.write_text(json.dumps(state))
+                    tmp.write_text(json.dumps(state), encoding="utf-8")
                     tmp.replace(ck)
                     s = summarize(chips, 2, n_players)
                     print(
@@ -299,7 +303,7 @@ def main() -> None:
                 "hero_chips_per_hand": chips,
             }
             report["lineups"].append(row)
-            out.write_text(json.dumps(report, indent=2))
+            out.write_text(json.dumps(report, indent=2), encoding="utf-8")
             print(
                 f"{lname:6s} {s['bb_per_100']:+8.1f} bb/100  95% CI ±{s['ci95_bb_per_100']:.1f}  "
                 f"hands {s['hands']}  fallback {row['fallback_share']:.1%}  "
@@ -310,7 +314,7 @@ def main() -> None:
     if pooled:
         p = summarize(pooled, 2, n_players).to_dict()
         report["pooled"] = p
-        out.write_text(json.dumps(report, indent=2))
+        out.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"pooled {p['bb_per_100']:+8.1f} bb/100  95% CI [{p['ci_low']:.1f}, {p['ci_high']:.1f}]")
     print("wrote", out)
 

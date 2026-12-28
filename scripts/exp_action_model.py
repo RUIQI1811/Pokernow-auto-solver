@@ -215,7 +215,7 @@ def main() -> None:
     report["seconds"] = round(time.monotonic() - t0, 1)
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-opponent-model-proto"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{args.tag}.json").write_text(json.dumps(report, indent=2))
+    (out_dir / f"{args.tag}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"{report['seconds']}s")
 
 
