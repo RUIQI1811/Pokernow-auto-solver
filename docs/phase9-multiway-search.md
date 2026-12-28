@@ -1,13 +1,14 @@
 # Phase 9: multiway flops, solved the way Pluribus did
 
 Ruiqi asked on 2026-12-22 what Libratus and Pluribus offer us, and chose "plan and prototype
-first" for multiway pots. **Default off; the live server cannot switch it on. In small cloud matches
-against the rule bots it lost to the rule without reads and beat it with reads, narrowly. Not
-adopted yet: speed and a full match on the PC come first.**
+first" for multiway pots. **The live server uses it since 2026-12-27
+(`--no-multiway-search`: the old rule); in the agents it is off unless asked for.** On the PC, against bots
+trained on human hands, it beat the rule by +2.54 ± 0.98 bb per multiway hand with reads from 500 hands, by +1.29 ± 0.88 with
+reads from 100, and by +1.08 ± 0.90 without any. The sections below are in the order they were written.
 
 ## Today
 
-When three or more players see the flop, `RingGtoAgent` / `RingOffsetGtoAgent` do not solve.
+Before this phase, when three or more players saw the flop, `RingGtoAgent` / `RingOffsetGtoAgent` did not solve.
 A rule compares our share of the pot with fixed thresholds against the *preflop* ranges, never
 bluffs, and keeps doing so after the pot comes down to two players. Among the bots 15-25% of
 flops are 3-way and 1-3% have four or more players (docs/phase7-six-max.md).
