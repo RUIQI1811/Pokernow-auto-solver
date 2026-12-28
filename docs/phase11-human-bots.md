@@ -105,3 +105,51 @@ exact-size runs (XV, OV of phase 8) and before their safety run (XN).
 * Also reported: every style, hands with bets of 50 bb or more, and hands in which the agent raises after the flop.
 * No fold-curve or raise-read arm: those variants are on hold.
 * The heads-up numbers in `human_v3.json` are frozen before the runs. If they change later, all arms run again.
+
+## Result (2026-12-28)
+
+Run on Ruiqi's PC from d67b782 on 2026-12-24 and 25, 5,700 decks after deck 25. `L3` = live, `G3` = plain GTO.
+
+| | L3 − G3, bb/100 |
+|---|---|
+| **pooled (the rule)** | **+3.6 ±28.0** (bootstrap −23.6 to +32.2) |
+| seed 0 / seed 10 | −7.3 ±39.7 / +14.6 ±39.4 |
+| nit / tag / lag | +32.4 ±50.6 / −60.8 ±56.1 / +40.5 ±65.9 |
+| station / maniac / passive | +31.6 ±76.6 / +0.6 ±92.6 / −22.6 ±60.4 |
+
+**Decision: the rule is not met.** The mean is above 0, but the lower bound is below −20. That is no proof that the reads
+hurt. The match cannot tell live from plain GTO against people-like bots. Live is not changed by this.
+
+**Health.** No crash; the GTO server fell back to the CPU once per seed and was restarted; 13 fallback decisions in
+24,000 hands. 1.4 s per decision for live, 0.2 for plain GTO.
+
+**The lead of live shrinks as the bots get more human.** Live − GTO at 100 bb: +203 ±39 on the old bots, +22.9 ±34.3 on `_v2`,
++3.6 ±28.0 on `_v3`. The leads at 200 to 500 bb were measured on the old bots only. All hands counted, plain GTO won
+about 8 bb/100 against `_v3`, live about 11.
+
+**What live does differently** (looked up afterwards, so hints only):
+
+* It bets 50 bb or more after the flop in 1,083 hands, GTO in 266.
+* Turn bets that become a jam: 271 hands, +15.8 ±11.8 bb/100. The bots fold to 73% of the all-in bets of live.
+* Hands in which only live raises after the flop: 365 hands, −11.4 ±14.0. Only GTO raises: 188 hands, +9.6 ±9.2 for live.
+
+**The live read is wrong about jams, and the read built in phase 8 is better there.** `scripts/diag_read_accuracy.py` on the
+hands of `L3`; lower log loss is better:
+
+| faced by the bot | real folds | live read | fold curve + raise reads | log loss live / other |
+|---|---|---|---|---|
+| bet | 44% | 46% | 45% | 0.915 / 0.919 |
+| all-in bet | 73% | 51% | 77% | 0.695 / 0.549 |
+| raise | 46% | 50% | 42% | 1.022 / 1.016 |
+| all-in raise | 49% | 50% | 59% | 0.736 / 0.732 |
+
+On the `_v2` bots `--fold-curve --raise-reads` did not win (phase 8), but those bots hardly fold to raises.
+
+## Next check: the phase 8 read on the `_v3` bots (decided before running, waits for Ruiqi's OK)
+
+* One new arm, `R3` = live + `--fold-curve --raise-reads`, same commit (d67b782), bots, decks, seeds and settings as `L3`.
+* Rule: R3 − L3 pooled paired mean > 0 with a 95% lower bound ≥ −20 bb/100 and no crash, `--from-deck 25`. Then ask Ruiqi
+  whether live changes. Otherwise live stays, and there are no more matches with this read.
+* Also reported: R3 − G3, every style, bets of 50 bb or more, hands where the agent raises after the flop.
+* Bias: the read was picked after a look at its accuracy (not at winnings) on these same decks, so a narrow pass
+  needs new seeds.
