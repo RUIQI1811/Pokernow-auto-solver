@@ -71,3 +71,19 @@ on older bots do not carry over. They cost nothing we can see either: live stays
 
 **From now on** matches against `_v3` bots report both scores, and the new one decides. With 5,700 decks it sees
 differences of about 12 bb/100 where the old one needed about 25.
+
+## Where does live lose to plain GTO? (decided before looking)
+
+`L3` − `G3` is about zero in total. That can hide situations where the reads cost money next to others where they win.
+
+* Unit: one hand of `L3` minus the same hand of `G3`, new score. Only hands that were played differently count; a hand
+  belongs to the situation at the **first different action**.
+* Cuts, each on its own: (1) street and change (what GTO did → what live did; bets by size: under half the pot, half to a full pot,
+  above, all-in); (2) street, our role and what we faced; (3) street and bot; (4) street and kind of preflop pot;
+  (5) street and position; (6) street and how many hands the read rests on (50–199, 200–599, 600 and more).
+* **Find on seed 0:** a situation with at least 40 hands whose mean is negative with |t| ≥ 1.96. Positive ones are listed the same way.
+* **Confirm on seed 10:** same sign and one-sided p < 0.05 after Holm's correction over all candidates of that sign.
+  Only confirmed situations are reported as findings. The number of situations looked at is reported too.
+* Known beforehand: the old scores of both seeds were cut by (1) in phase 11, so seed 10 is not entirely unseen for that
+  cut. Nothing was picked from it here.
+* No confirmed situation means no change is proposed.
