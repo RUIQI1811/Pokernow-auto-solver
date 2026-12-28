@@ -145,7 +145,7 @@ hands of `L3`; lower log loss is better:
 
 On the `_v2` bots `--fold-curve --raise-reads` did not win (phase 8), but those bots hardly fold to raises.
 
-## Next check: the phase 8 read on the `_v3` bots (decided before running, waits for Ruiqi's OK)
+## Next check: the phase 8 read on the `_v3` bots (decided before running; Ruiqi said go on 2026-12-28)
 
 * One new arm, `R3` = live + `--fold-curve --raise-reads`, same commit (d67b782), bots, decks, seeds and settings as `L3`.
 * Rule: R3 − L3 pooled paired mean > 0 with a 95% lower bound ≥ −20 bb/100 and no crash, `--from-deck 25`. Then ask Ruiqi
@@ -153,3 +153,35 @@ On the `_v2` bots `--fold-curve --raise-reads` did not win (phase 8), but those 
 * Also reported: R3 − G3, every style, bets of 50 bb or more, hands where the agent raises after the flop.
 * Bias: the read was picked after a look at its accuracy (not at winnings) on these same decks, so a narrow pass
   needs new seeds.
+
+## Result of the next check (2026-12-28)
+
+Run on Ruiqi's PC from d67b782 on 2026-12-27 and 28, 5,700 decks after deck 25. `R3` = live + `--fold-curve --raise-reads`.
+
+| bb/100 | R3 − L3 (the rule) | R3 − G3 |
+|---|---|---|
+| **pooled** | **−3.7 ±23.7** (bootstrap −27.1 to +20.5) | −0.0 ±23.3 |
+| seed 0 / seed 10 | −21.6 ±35.1 / +14.2 ±31.7 | −28.9 ±33.8 / +28.8 ±31.9 |
+| nit / tag | −2.6 ±36.1 / +21.8 ±58.3 | +29.8 ±46.1 / −38.9 ±46.2 |
+| lag / station | −5.7 ±52.0 / −25.3 ±62.4 | +34.8 ±51.7 / +6.3 ±62.4 |
+| maniac / passive | −38.6 ±80.7 / +28.2 ±48.6 | −37.9 ±80.2 / +5.7 ±47.2 |
+
+**Decision: the rule is not met** (mean below 0, lower bound below −20). Live stays as it is, and as decided before the run
+there are no more matches with this read. All hands counted, `R3` won about 8 bb/100, live 11, plain GTO 8: against
+the `_v3` bots the three cannot be told apart.
+
+**Health.** No crash, no fall back to the CPU, 15 fallback decisions in 12,000 hands. 2.2 s per decision (live 1.4), because
+another training job shared the GPU. The run was stopped and started again twice (on 12-27 at Ruiqi's request, on 12-28
+from outside the script); it continued from its checkpoints, and all 12,000 hands are there.
+
+**What the read changed** (looked up afterwards, so hints only):
+
+* All-in bets after the flop fell from 837 to 286, hands with a bet of 50 bb or more from 1,083 to 504 (GTO 266).
+* Turn jams that became bets of half the pot to a full pot: 302 hands, −16.6 ±11.0 bb/100. The bots had folded to 73% of the jams of live.
+* Hands with a raise after the flop: 923 (live 851). Only `R3` raises: 226 hands, 0.0 ±10.4. Only live raises: 154 hands, +10.5 ±8.8 for `R3`.
+* On the hands of `R3` its own read is again better at all-in bets (real folds 62%, read 72%, log loss 0.606) than the
+  live read (50%, 0.720), and no better at normal bets (0.928 against 0.918).
+
+So a better guess of the folds to jams did not turn into more winnings. A match of this size cannot see gains below
+about 25 bb/100; the four changes tested since phase 8 (fold curve, raise reads, exact size, this one) all ended within
+5 bb/100 of zero. More matches of this kind will not settle such small differences.
