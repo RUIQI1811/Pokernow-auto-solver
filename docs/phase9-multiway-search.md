@@ -340,10 +340,10 @@ Either way it goes live only if Ruiqi says so, with a switch to turn it off.
 
 What it does not show: only six seats and 100bb were played, against bots that never adapt.
 
-### In the live server (off until merged)
+### In the live server
 
 `live_server.py --multiway-search` (default on; `--no-multiway-search` is the old rule), passed on to the agent for 3+ players with the live reads.
-Not live until Ruiqi says so, this branch is merged, and the server on the PC is updated and restarted.
+Ruiqi's go: 2026-12-27, 18:43 PC time ("接进实盘"). It takes effect when the server on the PC is updated and restarted.
 Tried in the cloud through the live agent itself, 4 seats, v3 bots, heads-up solves left out: 376 hands with the search, 24 searched decisions,
 no errors, slowest 6.6 s.
 
