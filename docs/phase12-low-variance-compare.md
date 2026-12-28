@@ -36,3 +36,38 @@ On the finished runs `L3`, `G3`, `R3` of phase 11 (six `_v3` bots, seeds 0 and 1
 * If all four hold, new matches against `_v3` bots report both scores and the new one decides, with the same rule (mean > 0,
   lower bound ≥ −20). The decisions already made on `L3` and `R3` stay: their rule was set on the old score, and
   the new numbers are reported next to them.
+
+## Result (2026-12-28)
+
+`scripts/compare_less_luck.py` on the 34,200 hands of the three runs, about 20 minutes on 4 cloud cores.
+
+| bb/100 | old score | new score | interval |
+|---|---|---|---|
+| **L3 − G3** (live − plain GTO) | +3.6 ±28.0 | **−1.4 ±12.5** | 55% narrower |
+| **R3 − L3** (new read − live) | −3.7 ±23.7 | **−3.7 ±10.1** | 57% narrower |
+| **R3 − G3** (new read − plain GTO) | −0.0 ±23.3 | **−5.1 ±11.5** | 51% narrower |
+
+| new score by bot | L3 − G3 | R3 − L3 |
+|---|---|---|
+| nit / tag | +9.6 ±28.0 / −13.3 ±22.9 | −0.9 ±17.5 / −1.3 ±21.7 |
+| lag / station | +28.6 ±32.2 / +9.5 ±32.0 | −10.3 ±25.9 / −3.2 ±27.5 |
+| maniac / passive | −18.0 ±41.0 / −24.9 ±23.9 | −15.5 ±34.1 / +9.1 ±18.4 |
+
+All four points of the check hold:
+
+* **The bot's chances are right.** They match 1,200 draws of the real bot code in six situations (`tests/test_less_luck.py`), and
+  no saved hand holds an action the bot could not have taken. (An early version was wrong where a fitted bluff share is above 1; the
+  comparison with the bot code found it before any run was scored.)
+* **No shift:** new minus old score is −1.3 ±32.7 (`L3`), +3.8 ±23.7 (`G3`), −1.3 ±27.7 (`R3`). These intervals are wide, since they
+  carry the luck of the old score. The sharper proof is the test that an all-in scores exactly the same whether the bot folds,
+  or calls and wins.
+* **Less luck:** intervals 51% to 57% narrower, worth 4 to 5 times as many hands.
+* **Same conclusion:** every new difference lies inside the old interval, and the rule (mean > 0, lower bound ≥ −20) is missed
+  by `L3` − `G3` and `R3` − `L3` on both scores.
+
+**What it adds.** Against people-like bots the reads of live are worth between −14 and +11 bb/100, so the +203 and +23 seen
+on older bots do not carry over. They cost nothing we can see either: live stays. The plain win rates are
++11.3 ±14.8 for live, +12.8 ±12.9 for plain GTO, +7.7 ±14.2 for the new read.
+
+**From now on** matches against `_v3` bots report both scores, and the new one decides. With 5,700 decks it sees
+differences of about 12 bb/100 where the old one needed about 25.
