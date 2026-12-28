@@ -51,8 +51,8 @@ class HumanAgent:
         self.log: list[tuple[str, float]] | None = None  # (cell, strength) of every decision, for fitting
 
     def act(self, obs: Observation) -> Action:
-        params = self._params(len(obs.players))
-        d = self._situation(obs)
+        params = self.params_for(len(obs.players))
+        d = self.situation(obs)
         key = cell_key(d)
         faced = d.facing is not None
         if obs.street is Street.PREFLOP:
@@ -65,7 +65,7 @@ class HumanAgent:
             slow = params["slow"][d.size_kind]
         if self.log is not None:
             self.log.append((key, strength))
-        keep, press = params["cells"].get(key) or self._like(params["cells"], d)
+        keep, press = params["cells"].get(key) or self.like(params["cells"], d)
         if strength >= press:
             if self.rng.random() >= slow:
                 rank = (strength - press) / max(1.01 - press, 0.01)  # among the hands bet for value
@@ -76,7 +76,7 @@ class HumanAgent:
             return Action.check()
         return Action.call() if strength >= keep else Action.fold()
 
-    def _params(self, n_players: int) -> dict:
+    def params_for(self, n_players: int) -> dict:
         """Heads-up numbers for two players, six-player numbers for more."""
         if n_players == 2:
             return self.params
@@ -85,7 +85,7 @@ class HumanAgent:
         return self.params["ring"]
 
     @staticmethod
-    def _like(cells: dict[str, list[float]], d: Decision) -> tuple[float, float]:
+    def like(cells: dict[str, list[float]], d: Decision) -> tuple[float, float]:
         """Thresholds of a situation never met in the fit: the average over the same one in other
         positions, roles and sizes."""
         same = [v for k, v in cells.items() if k.split("|")[::2][:2] == [d.street, d.situation]]
@@ -93,7 +93,7 @@ class HumanAgent:
             return 0.8, 0.97
         return sum(v[0] for v in same) / len(same), sum(v[1] for v in same) / len(same)
 
-    def _situation(self, obs: Observation) -> Decision:
+    def situation(self, obs: Observation) -> Decision:
         """What the pending decision is, told by the same code that sorts finished hands."""
         me = ActionRecord(obs.street, obs.seat, ActionKind.CHECK, 0, obs.me.street_bet)
         paid = [0] * len(obs.players)
@@ -117,13 +117,8 @@ class HumanAgent:
     def _press(self, obs: Observation, d: Decision, params: dict, rank: float | None = None) -> Action:
         """Bet or raise by a size people used here. ``rank`` (0 to 1): how good the hand is among those bet
         for value, None for a bluff."""
-        legal = obs.legal
-        if legal.min_raise_to is None:
+        if obs.legal.min_raise_to is None:
             return Action.call()
-        top = max(p.street_bet for p in obs.players)
-        after_call = obs.pot + legal.call_amount
-        theirs = max(p.stack + p.street_bet for p in obs.active_opponents)
-        behind = min(obs.me.stack + obs.me.street_bet, theirs) - obs.me.street_bet
         first = d.facing is None and d.street != "preflop"
         if self.bet_sizes and first:
             size = self.rng.choice(self.bet_sizes)
@@ -136,6 +131,16 @@ class HumanAgent:
             if rank is not None and street in SIZE_BLUR and first:
                 place = rank + self.rng.gauss(0, SIZE_BLUR[street])
                 size = sizes[min(max(int(place * len(sizes)), 0), len(sizes) - 1)]
+        return self.sized(obs, size)
+
+    @staticmethod
+    def sized(obs: Observation, size: float) -> Action:
+        """Bet or raise by ``size`` times the pot (after calling), kept within the rules."""
+        legal = obs.legal
+        top = max(p.street_bet for p in obs.players)
+        after_call = obs.pot + legal.call_amount
+        theirs = max(p.stack + p.street_bet for p in obs.active_opponents)
+        behind = min(obs.me.stack + obs.me.street_bet, theirs) - obs.me.street_bet
         most = min(legal.max_raise_to, max(legal.min_raise_to, obs.me.street_bet + behind))
         to = most if size * after_call >= most - top else round(top + size * after_call)
         if to >= 0.9 * most:  # nobody leaves a few chips behind
