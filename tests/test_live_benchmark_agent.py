@@ -1,8 +1,12 @@
 import json
+from types import SimpleNamespace
+
+import pytest
 
 from apai.core.types import ActionKind as K
 from apai.core.types import ActionRecord, HandHistory, Street
 from apai.live.benchmark_agent import BenchmarkAgent
+from apai.solvers.preflop import LazyPreflop
 
 P, F = Street.PREFLOP, Street.FLOP
 
@@ -129,9 +133,15 @@ def test_ring_table_reads_every_opponent_but_not_ourselves(tmp_path):
     assert a.status() == "3 人桌：2 位对手已有读数"
 
 
-def test_ring_table_without_saves_gives_no_suggestion(tmp_path):
-    import pytest
+@pytest.mark.parametrize("search", [False, True])
+def test_multiway_search_reaches_the_ring_agent(monkeypatch, search):
+    game = SimpleNamespace(positions=["BTN", "SB", "BB"])
+    monkeypatch.setattr(LazyPreflop, "load", lambda client, name: SimpleNamespace(game=game))
+    a = BenchmarkAgent(client=None, ring_saves="ring{n}-100bb", multiway_search=search)
+    assert a._ring(3).multiway_search is search
 
+
+def test_ring_table_without_saves_gives_no_suggestion(tmp_path):
     a = BenchmarkAgent(client=None, refresh=4)
     with pytest.raises(ValueError):
         a._ring(6)

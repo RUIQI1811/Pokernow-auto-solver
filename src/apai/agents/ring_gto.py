@@ -12,23 +12,58 @@ Step 1 of the 6-max plan (docs/phase7-six-max.md): plain GTO, no reads.
   opponent's preflop range (from the same tree), no bluffs. The multiway share and its
   results are reported separately so this rule can be replaced by a 3-way solve if it
   turns out to cost much.
+* ``multiway_search=True`` (default off, docs/phase9-multiway-search.md) replaces that rule
+  with a depth-limited solve of the street in Pluribus' way (``solvers/multiway.py``), and a
+  pot that comes down to two players goes on with the heads-up solves. The rule stays as the
+  answer whenever the search has none.
 
 Same visibility as every agent: own cards, the board, the public action.
 """
 
 from __future__ import annotations
 
+import math
 import time
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.agents.hand_strength import FULL_DECK, class_combos, equity, multi_range_equity
-from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, pf_read_weight, ramped_trust
 from apai.core.types import Action, ActionKind, HandHistory, Observation, Street
 from apai.solvers.gtopen import GTOpenClient
+from apai.solvers.multiway import MultiShape, MultiwaySolve, Range, SeatRead
+from apai.solvers.multiway import translate as mw_translate
 from apai.solvers.postflop import FLOP_TREE, TURN_RIVER_TREE, TreeShape
 from apai.solvers.preflop import LazyPreflop
+from apai.solvers.preflop_read import read_ranges, villain_reach
 
 ALL_COMBOS = [(a + b, 1.0) for i, a in enumerate(FULL_DECK) for b in FULL_DECK[i + 1 :]]
+
+
+# at most this many players are searched; a bigger pot (1-3% of flops) keeps the rule: a
+# 4-way street takes about four times as long as a 3-way one
+MAX_SEARCH = 3
+# the search plays no action below this share of the solved mix
+MIN_SHARE = 0.15
+# an observed bet further than this ratio from every tree size gets its own size in the tree
+OFF_SIZE = 1.25
+
+
+class _HandOff:
+    """Stands in for the previous street's heads-up solve when a multiway pot comes down to
+    two players: it only knows both ranges."""
+
+    def __init__(self, oop: Range, ip: Range):
+        self.ranges = (oop, ip)
+
+    def ranges_after(self, path, board: list[str]) -> tuple[str, str] | None:
+        out = []
+        for r in self.ranges:
+            live = [(c, w) for c, w in r if w > 0 and c[:2] not in board and c[2:] not in board]
+            top = max((w for _, w in live), default=0.0)
+            if top <= 0:
+                return None
+            out.append(",".join(f"{c}:{w / top:.4g}" for c, w in live if w / top > 1e-4))
+        return out[0], out[1]
 
 
 def position_of(seat: int, button: int, n_players: int, positions: list[str]) -> str:
@@ -52,6 +87,8 @@ class RingGtoAgent(HeadsUpGtoAgent):
         pure_above: float | None = None,
         multiway_samples: int = 300,
         slow_seconds: float = 10.0,
+        multiway_search: bool = False,
+        multiway_iterations: int = 200,
     ) -> None:
         super().__init__(
             client,
@@ -65,9 +102,19 @@ class RingGtoAgent(HeadsUpGtoAgent):
             beyond_tree=beyond_tree,
             pure_above=pure_above,
         )
-        self._ring_setup(preflop, multiway_samples, slow_seconds)
+        self._ring_setup(preflop, multiway_samples, slow_seconds, multiway_search, multiway_iterations)
 
-    def _ring_setup(self, preflop: LazyPreflop, multiway_samples: int, slow_seconds: float) -> None:
+    def _ring_setup(
+        self,
+        preflop: LazyPreflop,
+        multiway_samples: int,
+        slow_seconds: float,
+        multiway_search: bool = False,
+        multiway_iterations: int = 200,
+    ) -> None:
+        self.multiway_search = multiway_search
+        self.multiway_iterations = multiway_iterations
+        self._new_search()
         self.preflop = preflop
         self.positions = list(preflop.game.positions)
         self.multiway_samples = multiway_samples
@@ -92,10 +139,11 @@ class RingGtoAgent(HeadsUpGtoAgent):
                 if self._flop_seats is None:
                     self._see_flop(obs)
                 assert self._flop_seats is not None
-                if len(self._flop_seats) == 2:
-                    action = self._postflop_action(obs)
-                else:
-                    action = self._multiway_action(obs)
+                if self.multiway_search and len(self._flop_seats) > 2:
+                    action = self._search_action(obs)
+                if action is None:
+                    heads_up = len(self._flop_seats) == 2
+                    action = self._postflop_action(obs) if heads_up else self._multiway_action(obs)
         if action is None:
             self._broken = True
             self.stats["fallback"] += 1
@@ -117,6 +165,7 @@ class RingGtoAgent(HeadsUpGtoAgent):
         self._flop_seats = None
         self._ip_seat = None
         self._flop_reaches = {}
+        self._new_search()
         n = len(obs.players)
         if obs.street is not Street.PREFLOP or n != len(self.positions):
             # joined after the deal, or a table size this game was not solved for
@@ -205,6 +254,168 @@ class RingGtoAgent(HeadsUpGtoAgent):
             return self._aggressive(obs, round(obs.pot * 2 / 3), all_in=False)
         return Action.check()
 
+    # ------------------------------------------------------ multiway search
+    def _new_search(self) -> None:
+        self._mw: MultiwaySolve | None = None
+        self._mw_street: Street | None = None
+        self._mw_seats: list[int] = []  # seats in the current solve, in postflop order
+        self._mw_ranges: dict[int, Range] = {}  # at the start of that street
+        self._mw_shape: MultiShape | None = None
+        self._mw_lost = False  # the hand left the search: the rule plays it out
+
+    def _search_action(self, obs: Observation) -> Action | None:
+        """The solved action in a pot three or more saw the flop of. None: no answer from the
+        search (the rule decides), or the pot is heads-up now (``_flop_seats`` has two seats
+        left and the heads-up solve takes over)."""
+        if self._mw_lost:
+            return None
+        if self._mw_street is not obs.street and not self._search_street(obs):
+            if len(self._flop_seats or ()) > 2:
+                self._mw_lost = True
+                self.stats["mw_search_lost"] += 1
+            return None
+        shape = self._shape_with_real_sizes(obs)
+        if self._mw is None or shape != self._mw_shape:
+            if self._mw is not None:
+                self.stats["mw_search_resized"] += 1
+            t = time.monotonic()
+            pot = obs.pot - sum(p.street_bet for p in obs.players)
+            try:
+                self._mw = MultiwaySolve(
+                    list(obs.board),
+                    [self._mw_ranges[s] for s in self._mw_seats],
+                    pot,
+                    self._search_stack(obs),
+                    shape,
+                    iterations=self.multiway_iterations,
+                    seed=self.rng.randrange(2**32),
+                    reads=self._search_reads(obs),
+                    aggressor=self._search_aggressor(obs),
+                )
+            except ValueError:  # a range with no combo left
+                self._mw_lost = True
+                self.stats["mw_search_lost"] += 1
+                return None
+            self._mw_shape = shape
+            self.stats[f"mw_solves_{obs.street.value}"] += 1
+            self.stats["mw_solve_seconds"] += time.monotonic() - t
+        path = self._search_path(obs, obs.street)
+        node = None if path is None else self._mw.node(path)
+        if node is None or node.kind != "action" or self._mw_seats[node.player] != obs.seat:
+            self.stats["mw_search_off_tree"] += 1  # e.g. a second raise: the rule answers it
+            return None
+        probs = self._mw.strategy(path, obs.hole_cards)
+        if probs is None:
+            self.stats["mw_search_off_range"] += 1
+            return None
+        labels = [(k, None if k in ("fold", "check", "call") else round(to)) for k, to in node.actions]
+        # a few hundred iterations leave noise: a set folding 8% of the time. Drop rare actions
+        probs = [p if p >= MIN_SHARE else 0.0 for p in probs]
+        i = self._choose(probs, labels)
+        kind, to = node.actions[i]
+        self.stats["mw_search_decisions"] += 1
+        self.stats[f"mw_search_{obs.street.value}"] += 1
+        if kind == "fold":
+            return Action.check() if obs.legal.can_check else Action.fold()
+        if kind in ("check", "call"):
+            return self._passive(obs)
+        return self._aggressive(obs, round(to), all_in=to >= obs.me.stack + obs.me.street_bet)
+
+    def _search_street(self, obs: Observation) -> bool:
+        """Set the players and ranges the street starts with. False: the search cannot go on,
+        or two players are left and the heads-up solves take the pot over."""
+        n = len(obs.players)
+        gone = {r.seat for r in obs.actions if r.kind is ActionKind.FOLD and r.street is not obs.street}
+        seats = sorted(
+            (p.seat for p in obs.players if p.seat not in gone), key=lambda s: (s - obs.button - 1) % n
+        )
+        if obs.street is Street.FLOP:
+            ranges = {}
+            for s in seats:
+                reach = self._search_reach(obs, s)
+                ranges[s] = class_combos(reach) if reach else ALL_COMBOS
+        else:
+            prev = {Street.TURN: Street.FLOP, Street.RIVER: Street.TURN}[obs.street]
+            path = self._search_path(obs, prev) if self._mw_street is prev else None
+            if path is None:
+                return False
+            after = dict(zip(self._mw_seats, self._mw.ranges_after(path), strict=True))
+            ranges = {s: after[s] for s in seats}
+            if len(seats) == 2:
+                self._hand_off(obs, seats, ranges, prev)
+                return False
+        if len(seats) > MAX_SEARCH or self._search_stack(obs, seats) <= 0:
+            return False
+        self._mw, self._mw_shape = None, None
+        self._mw_street, self._mw_seats, self._mw_ranges = obs.street, seats, ranges
+        return True
+
+    def _search_reach(self, obs: Observation, seat: int) -> list[float] | None:
+        """A seat's preflop range (per hand class) at the start of the flop."""
+        return self._flop_reaches.get(self._pos(obs, seat))
+
+    def _search_reads(self, obs: Observation) -> dict[int, SeatRead] | None:
+        """Reads for the solve, by place in ``_mw_seats``. Plain GTO: none."""
+        return None
+
+    def _search_aggressor(self, obs: Observation) -> int | None:
+        """Place of the last preflop raiser in ``_mw_seats`` (None: limped, -1: folded since)."""
+        raisers = [
+            r.seat
+            for r in obs.actions
+            if r.street is Street.PREFLOP and r.kind in (ActionKind.BET, ActionKind.RAISE)
+        ]
+        if not raisers:
+            return None
+        return self._mw_seats.index(raisers[-1]) if raisers[-1] in self._mw_seats else -1
+
+    def _hand_off(self, obs: Observation, seats: list[int], ranges: dict[int, Range], prev: Street) -> None:
+        self._flop_seats, self._ip_seat = seats, seats[1]
+        self._solve, self._solve_street = _HandOff(ranges[seats[0]], ranges[seats[1]]), prev  # type: ignore[assignment]
+        self.stats["mw_search_to_heads_up"] += 1
+
+    def _replay(self, obs, street, solve):  # type: ignore[override]
+        return () if isinstance(solve, _HandOff) else super()._replay(obs, street, solve)
+
+    @staticmethod
+    def _search_stack(obs: Observation, seats: list[int] | None = None) -> int:
+        """Chips the shortest player can put in on this street (everyone gets that stack)."""
+        return min(
+            p.stack + p.street_bet
+            for p in obs.players
+            if (not p.folded if seats is None else p.seat in seats)
+        )
+
+    def _shape_with_real_sizes(self, obs: Observation) -> MultiShape:
+        """The default sizes plus the first bet of the street when its size is far from them,
+        as Pluribus adds an off-tree action and solves the street again."""
+        shape = MultiShape()
+        pot = obs.pot - sum(p.street_bet for p in obs.players)
+        for r in obs.actions:
+            if r.street is obs.street and r.kind is ActionKind.BET:
+                size = 100 * r.to_amount / pot
+                all_in = r.to_amount >= shape.allin_threshold * self._search_stack(obs)
+                if not all_in and all(abs(math.log(size / b)) > math.log(OFF_SIZE) for b in shape.bets):
+                    shape.bets = tuple(sorted((*shape.bets, round(size, 1))))
+                break
+        return shape
+
+    def _search_path(self, obs: Observation, street: Street) -> tuple[int, ...] | None:
+        if self._mw is None:
+            return None
+        path: tuple[int, ...] = ()
+        for r in obs.actions:
+            if r.street is not street:
+                continue
+            node = self._mw.node(path)
+            if node.kind != "action" or self._mw_seats[node.player] != r.seat:
+                return None
+            i = mw_translate(node, r.kind.value, r.to_amount, r.all_in)
+            if i is None:
+                return None
+            path += (i,)
+        return path
+
     def _fallback(self, obs: Observation) -> Action:
         n_opp = max(1, len(obs.active_opponents))
         eq = equity(obs.hole_cards, obs.board, n_opp, samples=200, rng=self.rng)
@@ -231,7 +442,9 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
     runs against the other one exactly as at a heads-up table: his read locks his postflop
     decisions, the trust dial bounds how far we lean on it, and with ``pf_reads`` his flop
     range comes from his own preflop read along the hand's preflop line. Preflop (our play)
-    and multiway pots are unchanged from step 1.
+    is unchanged from step 1, and so is the multiway rule. With ``multiway_search`` the street
+    solve uses the same reads, with the same trust, on every opponent (``multiway_reads=False``
+    leaves them out).
     """
 
     def __init__(
@@ -242,6 +455,9 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
         first_read: int | None = None,
         multiway_samples: int = 300,
         slow_seconds: float = 10.0,
+        multiway_search: bool = False,
+        multiway_iterations: int = 200,
+        multiway_reads: bool = True,
         tracker_factory=None,
         **kwargs,
     ) -> None:
@@ -250,9 +466,10 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
         kwargs["flop_library"] = None
         self.refresh, self.first_read = refresh, first_read
         self.tracker_factory = tracker_factory
+        self.multiway_reads = multiway_reads
         self.reads: dict[str, ReadTracker] = {}
         OffsetGtoAgent.__init__(self, client, self._new_tracker(""), **kwargs)
-        self._ring_setup(preflop, multiway_samples, slow_seconds)
+        self._ring_setup(preflop, multiway_samples, slow_seconds, multiway_search, multiway_iterations)
 
     def _new_tracker(self, name: str) -> ReadTracker:
         return ReadTracker(name, refresh=self.refresh, first_read=self.first_read)
@@ -278,10 +495,46 @@ class RingOffsetGtoAgent(RingGtoAgent, OffsetGtoAgent):
             villain = next(s for s in self._flop_seats if s != obs.seat)
             self.tracker = self.read_on(obs.players[villain].name)
 
+    def _hand_off(self, obs: Observation, seats: list[int], ranges: dict[int, Range], prev: Street) -> None:
+        super()._hand_off(obs, seats, ranges, prev)
+        self.tracker = self.read_on(obs.players[next(s for s in seats if s != obs.seat)].name)
+
+    def _search_reach(self, obs: Observation, seat: int) -> list[float] | None:
+        gto = super()._search_reach(obs, seat)
+        if seat == obs.seat or not (self.multiway_reads and self.pf_reads) or self._pf is None:
+            return gto
+        tracker = self.read_on(obs.players[seat].name)
+        targets, path = tracker.preflop_targets(), self._pf_path(obs)
+        weight = pf_read_weight(tracker.unbet_aggression(), self.pf_reads_aggr)
+        if targets is None or path is None or weight <= 0:
+            return gto
+        reach = villain_reach(self._pf, path, self._pos(obs, seat), targets, weight=weight)
+        if reach is None or reach.max() <= 0:
+            return gto
+        self.stats["mw_read_ranges"] += 1
+        return [float(x) for x in reach]
+
+    def _search_reads(self, obs: Observation) -> dict[int, SeatRead] | None:
+        if not self.multiway_reads:
+            return None
+        out = {}
+        for i, seat in enumerate(self._mw_seats):
+            if seat == obs.seat:
+                continue
+            tracker = self.read_on(obs.players[seat].name)
+            targets = tracker.targets()
+            if targets is not None:
+                out[i] = SeatRead(
+                    targets,
+                    ramped_trust(
+                        self.trust, tracker.read_hands, self.trust_ramp, self.trust_max, self.trust_max_hands
+                    ),
+                )
+        self.stats["mw_read_players"] += len(out)
+        return out
+
     def _flop_ranges(self, obs: Observation, pf_path: tuple[int, ...], node) -> tuple[str, str]:
         if self._pf_targets is not None and self._flop_seats is not None:
-            from apai.solvers.preflop_read import read_ranges
-
             villain = next(s for s in self._flop_seats if s != obs.seat)
             ranges = read_ranges(
                 self._pf, pf_path, self._pos(obs, villain), self._pf_targets, weight=self._pf_weight

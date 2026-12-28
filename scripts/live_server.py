@@ -108,6 +108,13 @@ def main() -> None:
         help="GTOpen preflop save per table size for 3+ players (docs/phase7-six-max.md); "
         "'off': heads-up only",
     )
+    ap.add_argument(
+        "--multiway-search",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="solve pots that three players see the flop of (docs/phase9-multiway-search.md; "
+        "--no-multiway-search: the simple rule; four or more always get the rule)",
+    )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
     args = ap.parse_args()
     logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
@@ -133,6 +140,7 @@ def main() -> None:
                 exact_size=args.exact_size,
                 fold_curve=args.fold_curve,
                 raise_reads=args.raise_reads,
+                multiway_search=args.multiway_search,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

@@ -39,7 +39,13 @@ from apai.solvers.postflop import TREES
 from apai.solvers.preflop import LazyPreflop
 from apai.solvers.sharingan import SharinganServer
 
-LINEUPS = "mixed=tag,lag,nit,station,maniac;soft=tag,nit,station,passive,passive;hard=tag,tag,lag,lag,nit"
+# the v2 bots fold to bets; the original ones (tag, lag, ...) hardly do. Runs up to 2026-12-22 (G6, R6,
+# TAG6) used the original bots in the same lineups: pass them with --lineups to compare with those.
+LINEUPS = (
+    "mixed=tag_v2,lag_v2,nit_v2,station_v2,maniac_v2;"
+    "soft=tag_v2,nit_v2,station_v2,passive_v2,passive_v2;"
+    "hard=tag_v2,tag_v2,lag_v2,lag_v2,nit_v2"
+)
 HERO = "hero"
 SHARINGAN = "sharingan"
 
@@ -104,6 +110,12 @@ def main() -> None:
     ap.add_argument("--river-iters", type=int, default=300)
     ap.add_argument("--tree", choices=sorted(TREES), default="default")
     ap.add_argument("--pure-above", type=float, default=None)
+    ap.add_argument(
+        "--multiway-search",
+        action="store_true",
+        help="depth-limited solve instead of the rule when 3+ see the flop (docs/phase9-multiway-search.md)",
+    )
+    ap.add_argument("--multiway-iters", type=int, default=200)
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--gtopen-url", default=None)
     ap.add_argument("--sharingan-blueprint", default=None, help="strategy file for 'sharingan' seats")
@@ -181,6 +193,8 @@ def main() -> None:
                         Street.RIVER: args.river_iters,
                     },
                     pure_above=args.pure_above,
+                    multiway_search=args.multiway_search,
+                    multiway_iterations=args.multiway_iters,
                 )
                 if args.hero == "offset":
                     hero = RingOffsetGtoAgent(
