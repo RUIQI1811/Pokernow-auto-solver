@@ -10,6 +10,7 @@ the bot's program, which no agent may do.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -124,17 +125,22 @@ class _Replay:
         return Action(kind, to if kind in (ActionKind.BET, ActionKind.RAISE) else None)
 
 
+def stacked_deck(hole_cards: dict[int, Sequence[str]], button: int, board: Sequence[str]) -> list[str]:
+    """A deck, top first, that deals these cards heads-up; board cards not given are any others."""
+    first, second = hole_cards[(button + 1) % 2], hole_cards[button]
+    used = {*first, *second, *board}
+    spare = [c for c in CARDS if c not in used]
+    full = [*board, *spare[: 5 - len(board)]]
+    burn = spare[5:8]
+    dealt = [first[0], second[0], first[1], second[1]]
+    dealt += [burn[0], *full[:3], burn[1], full[3], burn[2], full[4]]
+    return dealt + [c for c in CARDS if c not in dealt]
+
+
 def replay(record: dict, stack: int = 200) -> tuple[HandHistory, list[Observation]]:
     """The hand of a ``--save-hands`` line, and what the player to act saw at each decision."""
     names, button = record["players"], record["button"]
-    first, second = ([*record["hole_cards"][str(s)]] for s in ((button + 1) % 2, button))
-    used = {*first, *second, *record["board"]}
-    spare = [c for c in CARDS if c not in used]
-    board = [*record["board"], *spare[: 5 - len(record["board"])]]
-    burn = spare[5:8]
-    dealt = [first[0], second[0], first[1], second[1]]
-    dealt += [burn[0], *board[:3], burn[1], board[3], burn[2], board[4]]
-    deck = dealt + [c for c in CARDS if c not in dealt]
+    deck = stacked_deck({int(s): c for s, c in record["hole_cards"].items()}, button, record["board"])
     todo = [(ActionKind(a[2]), a[4]) for a in record["actions"] if not a[2].startswith("post_")]
     views: list[Observation] = []
     table = Table(TableConfig(n_players=2, starting_stack=stack))
@@ -153,6 +159,9 @@ class Score:
     shown: float
     cards: float
     choices: float
+    # per decision of the bot, in order: its [fold, passive, aggressive] chances, averaged over the hands
+    # it could hold at that point
+    bot_shares: tuple[tuple[float, float, float], ...] = ()
 
     @property
     def fair(self) -> float:
@@ -201,6 +210,7 @@ class DeckScorer:
         weight = (~HAS_CARD[COMBOS[mine]].any(axis=0)).astype(float)
         equity = self._equity(mine, ())
         street, cards, choices = Street.PREFLOP, 0.0, 0.0
+        shares: list[tuple[float, float, float]] = []
 
         def worth(w: np.ndarray, stake: float) -> float:
             """My result at a showdown for ``stake`` each, on average over his hands ``w``."""
@@ -225,7 +235,10 @@ class DeckScorer:
                     else:  # I fold, or call
                         after[act] = max(-paid[me], worth(weight * p, street_start[him] + act))
                 total = weight.sum()
-                average = sum(float(weight @ p) / total * after[act] for act, p in chances.items())
+                played = {act: float(weight @ p) / total for act, p in chances.items()}
+                average = sum(p * after[act] for act, p in played.items())
+                fold, passive = played.get(FOLD, 0.0), played[PASSIVE]
+                shares.append((fold, passive, 1 - fold - passive))
                 done = (
                     FOLD
                     if a.kind is ActionKind.FOLD
@@ -243,4 +256,4 @@ class DeckScorer:
             shown = float(-paid[me] if last.seat == me else paid[him])
         else:
             shown = worth(weight, min(paid))
-        return Score(hist.payoffs[me], shown, cards, choices)
+        return Score(hist.payoffs[me], shown, cards, choices, tuple(shares))
