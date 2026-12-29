@@ -175,3 +175,25 @@ what the old hands suggested (−7.6), as expected of a lead picked for looking 
   place to look is the read against players who call too much, not the river in general.
 * **Health:** no crash, no fall back to the CPU, no solver error in the replays. The match itself used the rule fallback 11 times.
   Each seed took 11 hours beside other work on the PC, not the 7–8 planned (5–10 s per hand).
+
+## Why does the river read fail against station? (hypothesis written before opening the replays)
+
+Analysis of finished hands only. `scripts/diag_river_read.py` puts the read next to what the bot really does (its exact chances over
+the hands it could hold). On the **old** hands (`L3`, seeds 0 and 10) station faces a river bet of over 2 pots 79 times: the read
+says he folds 40%, he really folds 81%. In 70 of the 79 the river cell had fewer than 20 chances, so the read was borrowed from his flop and
+turn play, where bets are small. Against bets of 0.7–1.1 pot the gap is small (48% against 55%), and how often he bets himself is read well
+(38% against 34%).
+
+**Hypothesis:** live believes that station calls river jams far too often. So it jams hands for value that are not good enough, and gives up
+bluffs that would work.
+
+**What has to be seen on the new replays (seeds 20 and 30), opened only after this was written:**
+
+1. Facing river bets of over 2 pots the read's fold share is again at least 20 points below the real one.
+2. The loss sits where live jams or bets over 2 pots and GTO does something else, or where GTO does so and live does not: these partings
+   together lose with a 95% interval below 0, and they make up at least half of the 16 bb/100.
+3. The loss is mainly in hands with a borrowed read.
+
+1 and 2 together: the cause is likely. 1 without 2: the read is wrong there, but that is not where the chips go. Known weakness: the read
+misses jams by as much against the other five bots (lag 49% against 75%, passive 49% against 93%), and there the river read does not lose
+clearly. So the gap alone does not explain why it is station.

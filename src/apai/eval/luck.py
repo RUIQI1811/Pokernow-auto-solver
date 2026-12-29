@@ -159,6 +159,9 @@ class Score:
     shown: float
     cards: float
     choices: float
+    # per decision of the bot, in order: its [fold, passive, aggressive] chances, averaged over the hands
+    # it could hold at that point
+    bot_shares: tuple[tuple[float, float, float], ...] = ()
 
     @property
     def fair(self) -> float:
@@ -207,6 +210,7 @@ class DeckScorer:
         weight = (~HAS_CARD[COMBOS[mine]].any(axis=0)).astype(float)
         equity = self._equity(mine, ())
         street, cards, choices = Street.PREFLOP, 0.0, 0.0
+        shares: list[tuple[float, float, float]] = []
 
         def worth(w: np.ndarray, stake: float) -> float:
             """My result at a showdown for ``stake`` each, on average over his hands ``w``."""
@@ -231,7 +235,10 @@ class DeckScorer:
                     else:  # I fold, or call
                         after[act] = max(-paid[me], worth(weight * p, street_start[him] + act))
                 total = weight.sum()
-                average = sum(float(weight @ p) / total * after[act] for act, p in chances.items())
+                played = {act: float(weight @ p) / total for act, p in chances.items()}
+                average = sum(p * after[act] for act, p in played.items())
+                fold, passive = played.get(FOLD, 0.0), played[PASSIVE]
+                shares.append((fold, passive, 1 - fold - passive))
                 done = (
                     FOLD
                     if a.kind is ActionKind.FOLD
@@ -249,4 +256,4 @@ class DeckScorer:
             shown = float(-paid[me] if last.seat == me else paid[him])
         else:
             shown = worth(weight, min(paid))
-        return Score(hist.payoffs[me], shown, cards, choices)
+        return Score(hist.payoffs[me], shown, cards, choices, tuple(shares))
