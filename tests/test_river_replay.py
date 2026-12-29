@@ -135,3 +135,30 @@ def test_turn_keeper_notes_ranges_only_with_a_read_and_not_for_its_own_cards(mon
     assert agent._ranges_from_previous_street(obs, board) == ("o", "i")
     assert len(agent.kept) == 6 and not {"As", "Kd", "2c", "7d", "9h", "Js"} & agent.kept.keys()
     assert all(v == (c, c) for c, v in agent.kept.items())
+
+
+def test_diag_river_read_explains_the_whole_difference(tmp_path, capsys):
+    match(tmp_path, decks=40)
+    args = ("--from-deck", 25, "--workers", 2)
+    report = tmp_path / "diag.json"
+    run(
+        "diag_river_read.py",
+        "--replays",
+        "--bots",
+        "maniac_v3",
+        *args,
+        "--out",
+        report,
+        tmp_path / "T",
+        capsys=capsys,
+    )
+    r = json.loads(report.read_text(encoding="utf-8"))["maniac_v3"]
+    whole = run("compare_rivers.py", "--opponents", "maniac_v3", *args, f"s0={tmp_path / 'T'}", capsys=capsys)
+    expected = json.loads(whole)["gto-live"]["pooled"]["less_luck"]["mean"]
+    for cut in r["costs"].values():
+        assert sum(g["bb100"] for g in cut.values()) == pytest.approx(-expected, abs=0.1)
+    assert r["shares"]
+    for row in r["shares"]:
+        assert sum(row["read"]) == pytest.approx(1, abs=0.01) and sum(row["real"]) == pytest.approx(
+            1, abs=0.01
+        )

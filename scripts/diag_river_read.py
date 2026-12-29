@@ -86,6 +86,16 @@ def act_name(hand: dict, k: int) -> str:
     return f"all-in {kind}" if all_in else f"{kind} {size_name(amount / pot).replace(' pot', '')}"
 
 
+def strength(scorer, hand: dict, me: int) -> float:
+    """Share of all hands that the agent's hand beats on this river (ties count half)."""
+    from apai.eval.card_tables import combo
+
+    board = hand["board"]
+    win, tie = scorer._tables(tuple(board)).vs_random(board[3:])
+    mine = combo(hand["hole_cards"][str(me)])
+    return float(win[mine] + tie[mine] / 2)
+
+
 def run(job: tuple) -> tuple[list[dict], list[dict]]:
     """(bot decisions, partings of the arms) of a chunk of hands. ``hands``: (hand by arm, read, weight)."""
     from apai.agents import make_agent
@@ -118,9 +128,19 @@ def run(job: tuple) -> tuple[list[dict], list[dict]]:
                     "source": read.get((role, "facing_bet"), ("none",))[0],
                     "diff": (scores["live"].fair - scores["gto"].fair) * weight,
                     "pot": sum(x[3] for x in a["actions"][:k]),
+                    "beats": round(strength(scorer, a, me), 3),
                 }
             )
     return seen, parted
+
+
+def jams(r: dict) -> str:
+    """Which arm puts in a jam (all-in or over 2 pots) that the other does not, and with how good a hand."""
+    live, gto = ("all-in" in r[arm] or "over 2" in r[arm] for arm in ("live", "gto"))
+    if live == gto:
+        return "both or neither jam"
+    hand = "under 80%" if r["beats"] < 0.8 else "80-90%" if r["beats"] < 0.9 else "over 90%"
+    return f"only {'live' if live else 'gto'} jams, beats {hand} of hands"
 
 
 def table(rows: list[dict]) -> list[dict]:
@@ -192,9 +212,11 @@ def main() -> None:
                     parted += [{**x, "run": run_} for x in p]
             report[bot] = {"shares": table(seen)}
             if args.replays:
+                report[bot] |= {"decks": decks, "partings": parted}
                 report[bot]["costs"] = {
                     "all": costs(parted, decks, lambda r: "all"),
                     "gto -> live": costs(parted, decks, lambda r: f"{r['gto']} -> {r['live']}"),
+                    "jams": costs(parted, decks, jams),
                     "read of his folds": costs(parted, decks, lambda r: r["source"]),
                 }
     if args.out:

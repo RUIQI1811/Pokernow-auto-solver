@@ -197,3 +197,45 @@ bluffs that would work.
 1 and 2 together: the cause is likely. 1 without 2: the read is wrong there, but that is not where the chips go. Known weakness: the read
 misses jams by as much against the other five bots (lag 49% against 75%, passive 49% against 93%), and there the river read does not lose
 clearly. So the gap alone does not explain why it is station.
+
+### Result (2026-12-29)
+
+`diag_river_read.py --replays` on `T3-s20` and `T3-s30`. Costs are `live` − `gto` in bb/100, new score, 95% interval over decks.
+Station's total comes out as before (−16.3 ±6.6), and all three predictions held:
+
+1. **The read is wrong about jams.** Facing over 2 pots it says that station folds 40%; he folds 84%.
+2. **The loss is in the jams.** Hands in which only one arm puts in a jam (all-in or over 2 pots): −14.8 ±6.1 of the 16.3.
+3. **It comes with borrowed reads:** −15.6 ±6.2. His own river cell had enough chances in 2 of 83 cases.
+
+One half of the hypothesis was wrong: live does not lose by giving up bluffs. The bluff jams that only GTO makes cost GTO 3.3 ±1.6 against station.
+
+**It is not only station.** By how many of all hands ours beats on that river (this cut was made after seeing the table above):
+
+| only one arm jams | station | other five together | all six |
+|---|---|---|---|
+| live, hand beats under 80% | −18.8 | −7.2 | **−9.1 ±1.5** |
+| live, 80–90% | −3.7 | −1.7 | **−2.0 ±0.7** |
+| live, over 90% | +4.1 | +4.7 | **+4.6 ±1.1** |
+| GTO, under 80% (bluffs) | +4.4 | +5.3 | **+5.1 ±1.3** |
+
+The read overstates calls to jams against all six bots by 28 to 44 points. Against the other five, good jams and skipped bluffs pay for
+the thin ones. Station gets 204 of the 663 jams with hands under 80%, so there the bill is too large. That is why the river total looked like "about zero".
+
+**How sure.** That thin river jams lose the chips is as good as certain: both seeds agree, five of the six bots show it (against tag it is
+unclear), and the old decks (seeds 0 and 10, not used for this cut) say the same: −8.0 ±2.9 and −1.4 ±1.2 for the first two rows. That the read
+causes them is very likely, not proven: nothing here re-solved the same river with a right read. One more sign: the size-aware read `R3`, which
+jams far less, did better than live on station's old rivers (+17, t = 2.3), but its match as a whole was not better.
+
+**Is it worth fixing? Yes.** A guard can be valued with the hands already played, because both continuations exist: *on the river, when the
+read wants a jam that GTO does not play and the hand beats fewer than 90% of all hands, play GTO's action.*
+
+| guard − live, all six bots | bb/100 |
+|---|---|
+| seed 20 / seed 30 | +10.8 ±2.4 / +11.6 ±2.5 |
+| both | **+11.2 ±1.7** |
+| old decks (seeds 0 and 10) | +9.4 ±3.1 |
+
+It keeps the good part of the river read: guard − GTO is +8.6 ±2.1. The limit is not delicate: 80% to 95% all give +8 to +12.
+Limits of this number: it is against the `_v3` bots, heads-up, 100 bb; the limit of 90% was picked on seeds 20 and 30 (the old decks were
+only used to check it); and the guard does not exist in the code yet. No live change follows from this section. The next step would be
+to build it behind a switch, with its rule written first, and to play it on new decks.
