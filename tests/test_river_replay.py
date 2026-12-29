@@ -49,16 +49,17 @@ class Hero:
         return Action.call() if obs.legal.call_amount > 0 else Action.check()
 
 
-def match(folder, decks=30, n_cards=3, folds="gto"):
+def match(folder, decks=30, n_cards=3, folds="gto", arms=("live", "gto")):
     keeper, bot = Hero(n_cards=n_cards), make_agent("maniac_v3", name="maniac_v3", seed=0)
-    replays = RiverReplays(keeper, bot, lambda streets: Hero(folds=ARMS[folds] == streets))
+    replays = RiverReplays(keeper, bot, lambda extra: Hero(folds=ARMS[folds] == extra), arms)
     table, played, rivers = Table(TableConfig(n_players=2)), [], []
     for i in range(2 * decks):
         seats = [keeper, bot] if i % 2 == 0 else [bot, keeper]
         hist = table.play_hand(seats, deck_seed=i // 2, button=i // 2 % 2)
         rivers += [{"card": c, "arm": a, **record(h, i)} for c, a, h in replays.play(hist, str(i))]
         played.append(record(hist, i))
-    (folder / "T.json").write_text(json.dumps({"settings": {"decks": decks, "stack": 200}}), encoding="utf-8")
+    settings = {"decks": decks, "stack": 200, "opponents": "maniac_v3"}
+    (folder / "T.json").write_text(json.dumps({"settings": settings}), encoding="utf-8")
     for kind, rows in (("hands", played), ("rivers", rivers)):
         text = "".join(json.dumps(r) + "\n" for r in rows)
         (folder / f"T.maniac_v3.{kind}.jsonl").write_text(text, encoding="utf-8")
@@ -94,6 +95,23 @@ def test_compare_rivers_finds_a_planted_leak(tmp_path, capsys):
     match(tmp_path, decks=40, folds="live")
     back = json.loads(run("compare_rivers.py", *args, capsys=capsys))["gto-live"]["pooled"]
     assert back["less_luck"]["mean"] == -r["less_luck"]["mean"]
+
+
+def test_three_arms_are_compared_in_pairs_and_the_diagnosis_still_works(tmp_path, capsys):
+    match(tmp_path, arms=("live", "gto", "guard"))  # gto folds; live and guard are the same player
+    args = ("--from-deck", 5, "--workers", 1)
+    # no --opponents: a run counts for the bots it was played against
+    out = run(
+        "compare_rivers.py", "--pairs", "guard-live,guard-gto,gto-live", *args, f"s0={tmp_path / 'T'}",
+        capsys=capsys,
+    )  # fmt: skip
+    r = {pair: v["pooled"] for pair, v in json.loads(out).items() if pair != "decks"}
+    assert r["guard-live"]["differ"] == 0 and r["guard-live"]["less_luck"]["mean"] == 0
+    assert r["guard-gto"]["less_luck"]["mean"] == -r["gto-live"]["less_luck"]["mean"] != 0
+    report = tmp_path / "diag.json"
+    run("diag_river_read.py", "--replays", "--bots", "maniac_v3", *args, "--out", report, tmp_path / "T",
+        capsys=capsys)  # fmt: skip
+    assert json.loads(report.read_text(encoding="utf-8"))["maniac_v3"]["costs"]
 
 
 def test_compare_rivers_refuses_an_unfinished_run_and_drops_stale_rows(tmp_path, capsys):

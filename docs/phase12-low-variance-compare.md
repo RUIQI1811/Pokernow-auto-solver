@@ -237,5 +237,43 @@ read wants a jam that GTO does not play and the hand beats fewer than 90% of all
 
 It keeps the good part of the river read: guard − GTO is +8.6 ±2.1. The limit is not delicate: 80% to 95% all give +8 to +12.
 Limits of this number: it is against the `_v3` bots, heads-up, 100 bb; the limit of 90% was picked on seeds 20 and 30 (the old decks were
-only used to check it); and the guard does not exist in the code yet. No live change follows from this section. The next step would be
+only used to check it); and at this point the guard did not exist in the code. No live change follows from this section. The next step would be
 to build it behind a switch, with its rule written first, and to play it on new decks.
+
+## Test: the jam guard (decided before running, 2026-12-29)
+
+**The switch.** `--river-jam-guard 0.9` in `gto_vs_bots.py` and `live_server.py`, off by default (`OffsetGtoAgent.river_jam_guard`),
+heads-up only. When the river read wants to go all-in or put in two pots or more, with a hand that beats less than 90% of all hands, the
+river is solved again without the read and played from there. GTO may still jam. Jams with better hands, smaller bets, folds and calls keep
+the read. Off, nothing is computed and no random number is used, so live plays exactly as before.
+
+**Question.** Does the guard earn chips on decks that had no part in finding it? The estimate of +11.2 ±1.7 comes from the hands that
+also gave the limit of 90%, so it is probably too high.
+
+**How.** As in the river test above: a live match supplies the turns and each river is finished on 6 other cards, now by three arms from the
+same ranges and random numbers: `live` (no guard, as today), `gto` (no river read) and `guard` (live with the guard at 90%). The guard
+acts on the last street only, so the replays contain its whole effect.
+
+**Size.** Six `_v3` bots × 500 decks on new decks, counted from deck 25: 2,850 decks, 5,700 hands. That is half the river test. One seed of that
+test gave ±2.4 to ±2.5 for the guard, so a gain of 5 bb/100 would be seen. Two tasks run side by side
+(`scripts/pc/run_jam_guard.py`): `s40` plays nit, tag and lag (deck seeds 40–42), `s43` plays station, maniac and passive (43–45). Estimated 6 hours,
+from the 11 hours that six bots took per seed. Before that a smoke run of 20 decks against maniac (`s991`), which is not scored.
+
+```
+python scripts/compare_rivers.py --from-deck 25 --pairs guard-live,guard-gto,gto-live s40=jam-guard/J3-s40 s43=jam-guard/J3-s43
+```
+
+**Rule.** `guard` − `live`, all six bots, new score, in bb/100 over all hands. One look, after both tasks are finished:
+
+| 95% interval | what follows |
+|---|---|
+| all above 0 | ask Ruiqi to switch the guard on in live |
+| contains 0 | the guard stays off, no second match to rescue it |
+| all below 0 | the guard stays off |
+
+Stricter than the usual rule (mean > 0, lower bound ≥ −20) for the reason given for the river test. `guard` − `gto`, the single bots and the chips won
+are reported and do not decide. The limit is not tuned on these decks. A crash that `--resume` cannot repair voids the test, and so does a
+solver error in more than 1% of the guard's re-solves (`river_jam_guard_errors`), because it then plays as live.
+
+**What a pass would not show.** The bots are `_v3`, heads-up, 100 bb. People may call river jams more or less often than these bots; nothing here
+measures that.

@@ -84,6 +84,14 @@ def main() -> None:
         "(docs/phase8-dynamic-size.md; did not pass its match)",
     )
     ap.add_argument(
+        "--river-jam-guard",
+        type=float,
+        default=0.0,
+        metavar="SHARE",
+        help="heads-up river: jam on the read's word only with a hand that beats this share of all "
+        "hands, else play GTO (docs/phase12-low-variance-compare.md; not confirmed yet; 0: off)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -141,6 +149,7 @@ def main() -> None:
                 fold_curve=args.fold_curve,
                 raise_reads=args.raise_reads,
                 multiway_search=args.multiway_search,
+                river_jam_guard=args.river_jam_guard or None,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )

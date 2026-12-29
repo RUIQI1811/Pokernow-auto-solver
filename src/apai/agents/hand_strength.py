@@ -111,6 +111,16 @@ def equity(
     return won / samples
 
 
+def river_strength(hole: tuple[str, ...], board: tuple[str, ...]) -> float:
+    """Share of all hands an opponent could hold that lose to ours on a full board; ties count half."""
+    if len(board) != 5:
+        raise ValueError("needs the full board")
+    mine = evaluate_cards(*hole, *board)  # lower is better
+    rest = [c for c in FULL_DECK if c not in hole and c not in board]
+    theirs = [evaluate_cards(a, b, *board) for i, a in enumerate(rest) for b in rest[i + 1 :]]
+    return sum(1.0 if mine < x else 0.5 if mine == x else 0.0 for x in theirs) / len(theirs)
+
+
 def range_equity(
     hole: tuple[str, ...],
     board: tuple[str, ...],
