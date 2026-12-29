@@ -257,7 +257,8 @@ acts on the last street only, so the replays contain its whole effect.
 **Size.** Six `_v3` bots × 500 decks on new decks, counted from deck 25: 2,850 decks, 5,700 hands. That is half the river test. One seed of that
 test gave ±2.4 to ±2.5 for the guard, so a gain of 5 bb/100 would be seen. Two tasks run side by side
 (`scripts/pc/run_jam_guard.py`): `s40` plays nit, tag and lag (deck seeds 40–42), `s43` plays station, maniac and passive (43–45). Estimated 6 hours,
-from the 11 hours that six bots took per seed. Before that a smoke run of 20 decks against maniac (`s991`), which is not scored.
+from the 11 hours that six bots took per seed. Before that a smoke run of 100 decks against maniac (`s992`), which is not scored. (A first one of 20 decks, `s991`, ran without errors, but
+only 6 of its 54 replayed rivers had a river read, and the guard never had to act.)
 
 ```
 python scripts/compare_rivers.py --from-deck 25 --pairs guard-live,guard-gto,gto-live s40=jam-guard/J3-s40 s43=jam-guard/J3-s43
