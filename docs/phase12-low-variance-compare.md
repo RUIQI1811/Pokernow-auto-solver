@@ -147,3 +147,31 @@ those of the live arm in both (the bots never adapt, so the other arm's reads wo
 This is stricter than the usual rule (mean > 0, lower bound ≥ −20), because the lead was picked from many cuts and nothing larger
 than a few bb/100 is expected: the usual rule would pass almost any result. The seeds and the bots are reported one by one, but do
 not decide. A crash that `--resume` cannot repair voids the test.
+
+### Result (2026-12-29)
+
+`T3-s20` and `T3-s30` at 329ce4d, both finished without a restart. 2,872 hands reached the river with a read and were replayed on
+17,232 river cards; the two arms acted differently on 3,530 of them. `gto` − `live` in bb/100, a positive number means the river
+is better **without** the read:
+
+| | new score | chips won |
+|---|---|---|
+| **all** | **+2.6 ±2.7** | +3.7 ±5.5 |
+| seed 20 / seed 30 | +2.0 ±3.9 / +3.2 ±3.8 | +2.4 ±7.4 / +4.9 ±8.1 |
+| nit | +2.0 ±5.1 | −6.3 ±9.3 |
+| tag | +0.9 ±5.5 | +3.1 ±12.0 |
+| lag | −10.1 ±6.8 | +1.2 ±14.4 |
+| station | +16.3 ±6.6 | +14.4 ±16.6 |
+| maniac | +1.2 ±9.7 | +0.4 ±16.4 |
+| passive | +5.1 ±5.2 | +9.1 ±10.0 |
+
+**Decision: the interval contains 0 (−0.1 to +5.3), so by the rule live stays as it is and the river as a whole is dropped: no further
+match on it.** It is a close call. If the river read costs anything overall, it is about 3 bb/100 and at most about 5, half of
+what the old hands suggested (−7.6), as expected of a lead picked for looking bad.
+
+* **By bot, which does not decide:** the total hides two opposite effects. Against station the read costs 16 bb/100, against lag it
+  earns 10. Both hold after Holm's correction over the six bots (p < 0.001 and p = 0.02). "River, against station" was also one of the
+  four losing candidates above, so this is its second sighting, on new decks. Why the read fails there is not known. The
+  place to look is the read against players who call too much, not the river in general.
+* **Health:** no crash, no fall back to the CPU, no solver error in the replays. The match itself used the rule fallback 11 times.
+  Each seed took 11 hours beside other work on the PC, not the 7–8 planned (5–10 s per hand).
