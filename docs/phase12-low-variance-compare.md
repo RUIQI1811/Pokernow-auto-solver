@@ -278,3 +278,28 @@ solver error in more than 1% of the guard's re-solves (`river_jam_guard_errors`)
 
 **What a pass would not show.** The bots are `_v3`, heads-up, 100 bb. People may call river jams more or less often than these bots; nothing here
 measures that.
+
+### Result (2026-12-30)
+
+`J3-s40` and `J3-s43` at a56efbd, both finished without a restart. 1,467 hands reached the river with a read and were replayed on 8,802 river
+cards. The guard solved the river again 691 times and changed the play in 470 of them. In bb/100, a positive number means the first arm
+is better:
+
+| | guard − live | chips won | guard − gto |
+|---|---|---|---|
+| **all** | **+11.9 ±2.8** | +10.3 ±5.7 | +7.0 ±3.2 |
+| nit | +7.1 ±6.9 | +6.4 ±9.0 | +0.6 ±4.1 |
+| tag | +8.1 ±5.2 | +2.4 ±12.0 | +2.1 ±3.4 |
+| lag | +12.3 ±6.0 | +6.2 ±12.1 | +11.5 ±9.2 |
+| station | +15.8 ±7.5 | +18.3 ±16.9 | +10.0 ±6.8 |
+| maniac | +24.1 ±10.5 | +26.6 ±21.2 | +15.6 ±12.7 |
+| passive | +4.2 ±3.5 | +1.8 ±8.7 | +2.4 ±7.4 |
+
+**Decision: the whole interval (+9.1 to +14.7) lies above 0, so the guard passes. Ruiqi is asked to switch it on in live; until then it stays
+off.** The gain is as large as the estimate from the old hands (+11.2 ±1.7), so picking the limit on those hands did not flatter it.
+
+* **By bot, which does not decide:** the guard gains against all six, each interval above 0.
+* **Against plain GTO on the river:** the read with the guard is better than no read (+7.0 ±3.2). Without the guard it was not
+  (`gto` − `live` +4.9 ±4.2 here, +2.6 ±2.7 before). The river read is worth keeping, but only with the guard.
+* **Health:** no crash, no solver error in the replays, none in the guard's 691 re-solves. The tasks took 3.2 and 3.6 hours instead of the 6 estimated.
+* **Limits:** `_v3` bots, heads-up, 100 bb. Whether people call river jams as these bots do is not measured.
