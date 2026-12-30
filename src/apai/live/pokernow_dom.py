@@ -1,0 +1,122 @@
+"""Read a ``TableSnapshot`` from the PokerNow game page.
+
+``READ_JS`` is the page-side reader: the userscript
+(``userscripts/apai-suggest.user.js``) runs the same code in the player's own
+browser and posts the resulting dict to the local server; ``parse_raw`` turns
+that dict into a ``TableSnapshot``. Keeping the two apart lets the parser be tested on
+readings recorded from a real table (``tests/fixtures/pokernow_dom_snaps.json``).
+
+Only the seat marked ``you-player`` has its cards read. Opponents' cards are
+never read, even when the page shows them at showdown.
+
+Page structure (December 2026):
+- chair ``N`` is ``.table-player.table-player-N``; classes ``you-player``,
+  ``decision-current`` (their turn), ``fold``, ``winner`` (hand finished);
+- ``.table-player-stack`` text is the stack behind, "All In", or
+  "156 +4" while a win is shown; ``.table-player-bet-value`` is the bet in
+  front, or "check";
+- a card is ``.card-container.card-<suit>.card-s-<rank>`` (rank T for ten);
+- ``.dealer-button-ctn.dealer-position-N`` is the button;
+- the blinds read like "NLH~ 1 / 2".
+"""
+
+from __future__ import annotations
+
+import re
+
+from apai.live.snapshot import SeatSnapshot, TableSnapshot
+
+READ_JS = r"""
+(() => {
+  const t = document.querySelector('.table');
+  if (!t) return null;
+  const cardInfo = c => c.className;
+  const players = [...document.querySelectorAll('.table-player')].map(p => {
+    const you = p.classList.contains('you-player');
+    return {
+      cls: p.className,
+      name: p.querySelector('.table-player-name-text')?.textContent ?? null,
+      stack: p.querySelector('.table-player-stack')?.textContent ?? null,
+      bet: p.querySelector('.table-player-bet-value')?.textContent ?? null,
+      cards: you ? [...p.querySelectorAll('.card-container')].map(cardInfo) : [],
+    };
+  });
+  return {
+    players,
+    board: [...document.querySelectorAll('.table-cards .card-container')].map(cardInfo),
+    dealer: document.querySelector('.dealer-button-ctn')?.className ?? null,
+    blinds: document.querySelector('.blind-value-ctn, .blind-value')?.textContent ?? null,
+  };
+})()
+"""
+
+_CHAIR = re.compile(r"\btable-player-(\d+)\b")
+_DEALER = re.compile(r"\bdealer-position-(\d+)\b")
+_SUIT = re.compile(r"\bcard-([shdc])\b")
+_RANK = re.compile(r"\bcard-s-([2-9TJQKA])\b")
+_BLINDS = re.compile(r"(\d+)\s*/\s*(\d+)")
+_INT = re.compile(r"\d+")
+
+
+def parse_card(cls: str) -> str | None:
+    cls = cls.split("|", 1)[0]  # recorder format: "classes|text"
+    s, r = _SUIT.search(cls), _RANK.search(cls)
+    if not s or not r:
+        return None  # face down
+    return r.group(1) + s.group(1)
+
+
+def _chips(text: str | None) -> int:
+    if not text:
+        return 0
+    m = _INT.search(text)
+    return int(m.group()) if m else 0  # "All In" (stack) and "check" (bet) are 0
+
+
+def parse_raw(raw: dict | None) -> TableSnapshot | None:
+    """``None`` when the page shows no hand we are seated in."""
+    if not raw:
+        return None
+    seats, my_seat, to_act, hole, over = [], None, None, (), False
+    for p in raw["players"]:
+        m = _CHAIR.search(p["cls"])
+        if not m or p.get("name") is None:
+            continue  # empty chair
+        chair = int(m.group(1))
+        classes = set(p["cls"].split())
+        if "you-player" in classes:
+            my_seat = chair
+            cards = tuple(c for c in (parse_card(x) for x in p.get("cards", [])) if c)
+            hole = cards if len(cards) == 2 else ()
+        if "decision-current" in classes:
+            to_act = chair
+        over = over or "winner" in classes
+        stack_text = p.get("stack") or ""
+        stack = 0 if "all in" in stack_text.lower() else _chips(stack_text.split("+")[0])
+        seats.append(
+            SeatSnapshot(
+                seat=chair,
+                name=p["name"],
+                stack=stack,
+                bet=_chips(p.get("bet")),
+                folded="fold" in classes,
+            )
+        )
+    if my_seat is None or not hole:
+        return None
+    dm = _DEALER.search(raw.get("dealer") or "")
+    bm = _BLINDS.search(raw.get("blinds") or "")
+    if not dm or not bm:
+        return None
+    board = tuple(c for c in (parse_card(x) for x in raw.get("board", [])) if c)
+    return TableSnapshot(
+        seats=tuple(seats),
+        my_seat=my_seat,
+        hole_cards=hole,
+        board=board,
+        button=int(dm.group(1)),
+        small_blind=int(bm.group(1)),
+        big_blind=int(bm.group(2)),
+        to_act=None if over else to_act,
+        hand_over=over,
+    )

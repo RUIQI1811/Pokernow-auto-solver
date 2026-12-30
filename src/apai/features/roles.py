@@ -37,6 +37,29 @@ class RoleAction:
     situation: str
     label: int
     size: float | None = None  # aggressive only: chips added / pot before the action
+    facing: float | None = None  # facing_bet / facing_raise: size of the bet or raise faced
+
+
+# Sizes of the bet faced, as PokerNow's buttons: 1/2 pot, 3/4 pot, pot, and anything bigger
+# (overbets and all-ins). Upper edges are the midpoints between buttons.
+SIZE_BUCKETS = (("50", 0.625), ("75", 0.875), ("100", 1.5))
+
+
+def size_bucket(frac: float) -> str:
+    """Bucket of a bet of ``frac`` times the pot: "50", "75", "100" or "allin" (>= 1.5 pot)."""
+    for name, edge in SIZE_BUCKETS:
+        if frac < edge:
+            return name
+    return "allin"
+
+
+def sized(situation: str, facing: float | None) -> str:
+    """``situation`` with the faced size appended (``facing_bet@75``) where there is one."""
+    return f"{situation}@{size_bucket(facing)}" if facing is not None else situation
+
+
+def base_situation(situation: str) -> str:
+    return situation.split("@", 1)[0]
 
 
 def role_actions(hist: HandHistory) -> list[RoleAction]:
@@ -45,6 +68,7 @@ def role_actions(hist: HandHistory) -> list[RoleAction]:
     street = None
     street_bet: dict[int, int] = {}
     raises = 0
+    last_size: float | None = None  # size of the last bet / raise on this street
     limpers: set[int] = set()
     initiative: int | None = None  # last preflop raiser, fixed for the rest of the hand
     last_aggr: int | None = None
@@ -53,7 +77,7 @@ def role_actions(hist: HandHistory) -> list[RoleAction]:
         if a.street is not street:
             if street is Street.PREFLOP:
                 initiative = last_aggr
-            street, street_bet, raises, acted = a.street, {}, 0, set()
+            street, street_bet, raises, acted, last_size = a.street, {}, 0, set(), None
         if a.kind in _POSTS:
             pot += a.amount
             street_bet[a.seat] = street_bet.get(a.seat, 0) + a.amount
@@ -84,7 +108,8 @@ def role_actions(hist: HandHistory) -> list[RoleAction]:
             else:
                 situation = "no_bet"
         size = (a.amount - to_call) / max(pot + to_call, 1) if label == AGGRESSIVE else None
-        out.append(RoleAction(hist.players[a.seat], street.value, role, situation, label, size))
+        facing = last_size if (street is not Street.PREFLOP and raises) else None
+        out.append(RoleAction(hist.players[a.seat], street.value, role, situation, label, size, facing))
         if street is Street.PREFLOP and raises == 0 and a.kind is ActionKind.CALL:
             limpers.add(a.seat)
         pot += a.amount
@@ -93,6 +118,7 @@ def role_actions(hist: HandHistory) -> list[RoleAction]:
         if label == AGGRESSIVE:
             raises += 1
             last_aggr = a.seat
+            last_size = size
     return out
 
 
@@ -120,12 +146,16 @@ class RoleCounts:
         return sum(self.counts)
 
 
-def role_table(hands) -> dict[str, dict[tuple[str, str, str], RoleCounts]]:
-    """Per player: (street, role, situation) -> counts, over public views of ``hands``."""
+def role_table(hands, by_size: bool = False) -> dict[str, dict[tuple[str, str, str], RoleCounts]]:
+    """Per player: (street, role, situation) -> counts, over public views of ``hands``.
+
+    ``by_size``: postflop situations facing a bet are split by the size faced
+    (:func:`sized`, e.g. ``facing_bet@75``)."""
     out: dict[str, dict[tuple[str, str, str], RoleCounts]] = defaultdict(lambda: defaultdict(RoleCounts))
     for h in hands:
         for r in role_actions(h.public_view()):
-            c = out[r.player][(r.street, r.role, r.situation)]
+            sit = sized(r.situation, r.facing) if by_size else r.situation
+            c = out[r.player][(r.street, r.role, sit)]
             c.counts[r.label] += 1
             if r.size is not None:
                 c.sizes.append(r.size)

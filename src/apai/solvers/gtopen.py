@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
 import shutil
 import socket
@@ -32,6 +33,8 @@ import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 PINNED_COMMIT = "cb52f9a68a0181f35f0d8968aaa1373d88b6e4fd"
 
@@ -111,6 +114,15 @@ class PreflopGame:
         kw.setdefault("limp", True)
         return PreflopGame(["SB", "BB"], stack_bb, [0.5, 1.0], **kw)
 
+    @staticmethod
+    def ring(n_players: int, stack_bb: float, **kw: Any) -> PreflopGame:
+        """A 3-9 player cash game, positions from ``ring_positions``. Limps are on by
+        default: the rule bots limp (station 40% of hands), and a limp the tree has no
+        action for would send the whole hand to the rule fallback."""
+        kw.setdefault("limp", True)
+        pos = ring_positions(n_players)
+        return PreflopGame(pos, stack_bb, [0.0] * (n_players - 2) + [0.5, 1.0], **kw)
+
     def to_json(self) -> dict[str, Any]:
         d = {
             "positions": self.positions,
@@ -128,6 +140,19 @@ class PreflopGame:
         return d
 
 
+RING_POSITIONS = ["UTG", "UTG1", "UTG2", "LJ", "HJ", "CO", "BTN", "SB", "BB"]
+
+
+def ring_positions(n_players: int) -> list[str]:
+    """Preflop order (first to act first) for 3-9 players: 6 players are
+    UTG, HJ, CO, BTN, SB, BB; 3 players BTN, SB, BB."""
+    if not 3 <= n_players <= 9:
+        raise ValueError("ring games have 3-9 players")
+    if n_players == 6:
+        return ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
+    return RING_POSITIONS[-n_players:]
+
+
 # -------------------------------------------------------------------- client
 class GTOpenClient:
     """JSON over one kept-alive HTTP connection (a new connection per call costs a few
@@ -139,9 +164,17 @@ class GTOpenClient:
         u = urllib.parse.urlsplit(self.base)
         self._host, self._port = u.hostname or "127.0.0.1", u.port or 80
         self._conn: http.client.HTTPConnection | None = None
+        # Called before the next build_spot when the last solve fell back to the CPU although
+        # the server has a GPU (GTOpenServer sets it to restart the server). Not before: the
+        # solved tree is still read node by node after the solve.
+        self.on_gpu_lost = None
+        self._gpu_lost = False
+        # name of the preflop save the server holds (None: a game built by preflop_build);
+        # LazyPreflop reloads its save when another game took the server's one preflop slot
+        self.preflop_loaded: str | None = None
 
     def __getstate__(self) -> dict[str, Any]:
-        return {**self.__dict__, "_conn": None}
+        return {**self.__dict__, "_conn": None, "on_gpu_lost": None}
 
     def close(self) -> None:
         if self._conn is not None:
@@ -179,13 +212,19 @@ class GTOpenClient:
 
     # ---------------------------------------------------------------- postflop
     def build_spot(self, spot: PostflopSpot) -> dict[str, Any]:
+        if self._gpu_lost and self.on_gpu_lost is not None:
+            self._gpu_lost = False
+            self.on_gpu_lost()
         return self._call("POST", "/api/spot", spot.to_json())
 
     def solve(self, max_iterations: int = 1000, target_exploit_pct: float = 0.5, poll: float = 0.05) -> dict:
         self._call(
             "POST", "/api/solve", {"max_iterations": max_iterations, "target_exploit_pct": target_exploit_pct}
         )
-        return self._wait("/api/status", poll)
+        st = self._wait("/api/status", poll)
+        if gpu_lost(st):
+            self._gpu_lost = True
+        return st
 
     def status(self) -> dict[str, Any]:
         return self._call("GET", "/api/status")
@@ -199,6 +238,7 @@ class GTOpenClient:
 
     # ---------------------------------------------------------------- preflop
     def preflop_build(self, game: PreflopGame) -> dict[str, Any]:
+        self.preflop_loaded = None  # the server's preflop game is no longer a save
         return self._call("POST", "/api/preflop/spot", game.to_json())
 
     def preflop_solve(self, iterations: int = 3000, target_gap: float = 0.01, poll: float = 0.1) -> dict:
@@ -212,17 +252,74 @@ class GTOpenClient:
         out = self._call("POST", "/api/preflop/export", {"path": path})
         return out.get("result", out)
 
+    def preflop_estimate(self, game: PreflopGame) -> dict[str, Any]:
+        """Tree size before a build: nodes, arena_mb, ok (fits the server's limits)."""
+        return self._call("POST", "/api/preflop/estimate", game.to_json())
+
+    def preflop_save(self, name: str) -> dict[str, Any]:
+        """Save the solved preflop game as saves/preflop/<name>.gtop under the server's folder."""
+        return self._call("POST", "/api/preflop/save", {"name": name})
+
+    def preflop_load(self, name: str) -> dict[str, Any]:
+        out = self._call("POST", "/api/preflop/load", {"name": name})
+        self.preflop_loaded = name
+        return out
+
+    def preflop_session(self) -> dict[str, Any]:
+        return self._call("GET", "/api/preflop/session")
+
+    # ------------------------------------------------- three-player postflop (beta)
+    def mw_build(
+        self,
+        board: str,
+        ranges: list[str],
+        pot: float,
+        stacks: list[float],
+        sizes: list[StreetSizes],
+        max_raises: int = 1,
+        add_allin: bool = False,
+    ) -> dict[str, Any]:
+        """A 3-way spot, ranges in postflop order. ``max_raises``: raises after the first bet."""
+        rows = [{k: v for k, v in s.to_json().items() if k != "donk"} for s in sizes]
+        body = {"board": board, "ranges": ranges, "starting_pot": pot, "stacks": stacks, "sizes": rows}
+        return self._call("POST", "/api/mw/spot", {**body, "max_raises": max_raises, "add_allin": add_allin})
+
+    def mw_solve(
+        self, max_iterations: int = 100, target_exploit_pct: float = 0.5, poll: float = 0.05
+    ) -> dict:
+        body = {"max_iterations": max_iterations, "target_exploit_pct": target_exploit_pct}
+        self._call("POST", "/api/mw/solve", body)
+        return self._wait("/api/mw/status", poll)
+
+    def mw_node(self, path: list[int | str], ev: bool = False) -> dict[str, Any]:
+        """``path``: action indices and dealt cards from the root."""
+        return self._call("POST", "/api/mw/node", {"path": path, "ev": ev})
+
     # ---------------------------------------------------------------- helpers
     def _wait(self, status_path: str, poll: float) -> dict[str, Any]:
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
             st = self._call("GET", status_path)
+            if st.get("state") == "error":  # three-player solves report failures this way
+                raise GTOpenError(st.get("error") or "solve failed")
             if st.get("state") in ("done", "stopped"):
                 if st.get("error"):
                     raise GTOpenError(st["error"])
                 return st
             time.sleep(poll)
         raise GTOpenError(f"solve did not finish within {self.timeout}s")
+
+
+def gpu_lost(status: dict[str, Any]) -> bool:
+    """The solve ran on the CPU although the server has a GPU. Seen on Windows after a
+    low-memory episode, or when a game holds the GPU as the server starts
+    (CUDA_ERROR_ALREADY_MAPPED): the server never recovers on its own. A server that started
+    while the GPU was busy can report gpu_available false, so a CUDA error in the note counts
+    too; a machine with no CUDA device does not."""
+    note = str(status.get("gpu_note") or "")
+    if status.get("gpu") is not False or not note:
+        return False
+    return bool(status.get("gpu_available")) or "CUDA_ERROR" in note
 
 
 # -------------------------------------------------------------------- server
@@ -262,13 +359,42 @@ class GTOpenServer:
         self.threads = threads
         self.proc: subprocess.Popen | None = None
         self.client = GTOpenClient(f"http://127.0.0.1:{self.port}")
+        self.client.on_gpu_lost = self.restart
+        self.restarts = 0
+        self._last_restart = -1e9
+        self._warned = False
+
+    def restart(self, min_gap: float = 600.0) -> None:
+        """Restart the server (same port, same client), at most once per ``min_gap`` seconds."""
+        now = time.monotonic()
+        if now - self._last_restart < min_gap:
+            if not self._warned:
+                log.warning(
+                    "gto-server is on the CPU again right after a restart (about 3 times slower): "
+                    "is a game or another job holding the GPU?"
+                )
+                self._warned = True
+            return
+        self._last_restart, self._warned = now, False
+        log.warning("gto-server fell back to the CPU: restarting it")
+        self.stop()
+        self.start()
+        self.restarts += 1
 
     def start(self, wait: float = 30.0) -> GTOpenClient:
         env = dict(os.environ, PORT=str(self.port), GTOPEN_HOST="127.0.0.1")
+        nvrtc = self.root / ".cuda-nvrtc" / "nvidia" / "cuda_nvrtc" / "bin"
+        if nvrtc.is_dir():  # GTOpen's own copy on Windows; without it on PATH it solves on the CPU
+            env["PATH"] = str(nvrtc) + os.pathsep + env.get("PATH", "")
         if self.threads:
             env["SOLVER_THREADS"] = str(self.threads)
         self.proc = subprocess.Popen(
-            [str(self.binary)], cwd=self.root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            [str(self.binary)],
+            cwd=self.root,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # no console flash on Windows
         )
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:

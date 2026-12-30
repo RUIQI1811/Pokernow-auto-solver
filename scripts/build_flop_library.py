@@ -21,7 +21,7 @@ from pathlib import Path
 
 from apai.solvers.flop_library import FlopLibrary, all_canonical_flops, build_entry
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenServer, PostflopSpot, PreflopGame
-from apai.solvers.postflop import FLOP_TREE
+from apai.solvers.postflop import TREES
 from apai.solvers.preflop import PreflopSolution
 
 BIG_BLIND = 2
@@ -32,6 +32,12 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("flop_library"))
     ap.add_argument("--stacks", default="100", help="comma-separated effective stacks in bb")
     ap.add_argument("--lines", default="2-1", help="comma-separated preflop tree paths")
+    ap.add_argument(
+        "--tree",
+        choices=sorted(TREES),
+        default="default",
+        help="bet sizes (postflop.TREES); build each into its own --out folder",
+    )
     ap.add_argument("--iterations", type=int, default=1000)
     ap.add_argument("--target", type=float, default=0.5, help="target exploitability, percent of pot")
     ap.add_argument("--shard", type=int, default=0)
@@ -41,6 +47,7 @@ def main() -> None:
     ap.add_argument("--list-lines", action="store_true")
     args = ap.parse_args()
 
+    flop_tree = TREES[args.tree][0]
     lib = FlopLibrary(args.out)
     flops = [f for i, f in enumerate(all_canonical_flops()) if i % args.num_shards == args.shard]
     done = 0
@@ -74,11 +81,11 @@ def main() -> None:
                             ex["range_ip"],
                             pot,
                             eff,
-                            oop=FLOP_TREE.sizes,
-                            ip=FLOP_TREE.sizes,
-                            max_raises=FLOP_TREE.max_raises,
-                            add_allin=FLOP_TREE.add_allin,
-                            allin_threshold_pct=FLOP_TREE.allin_threshold_pct,
+                            oop=flop_tree.sizes,
+                            ip=flop_tree.sizes,
+                            max_raises=flop_tree.max_raises,
+                            add_allin=flop_tree.add_allin,
+                            allin_threshold_pct=flop_tree.allin_threshold_pct,
                         )
                     )
                     st = client.solve(max_iterations=args.iterations, target_exploit_pct=args.target)
@@ -89,7 +96,7 @@ def main() -> None:
                         "effective_stack": eff,
                         "big_blind": BIG_BLIND,
                         "preflop_game": game.to_json(),
-                        "tree": "FLOP_TREE",
+                        "tree": args.tree,
                         "iterations": st.get("iteration"),
                         "exploit_pct": st.get("exploit_pct"),
                         "gpu": st.get("gpu"),

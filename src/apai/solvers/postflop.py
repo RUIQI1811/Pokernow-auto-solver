@@ -11,7 +11,7 @@ Player 0 is out of position (acts first postflop), player 1 in position.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from apai.solvers.gtopen import GTOpenClient, PostflopSpot, StreetSizes
@@ -43,6 +43,47 @@ FLOP_TREE = TreeShape(
 )
 TURN_RIVER_TREE = TreeShape()
 
+# Only sizes PokerNow has a button for (1/2 pot, 3/4 pot, pot, all in), so every suggested
+# bet is one click. The flop tree runs to the river, so it keeps one bet size; the turn and
+# river trees are solved live and get more. A flop library built with one shape cannot be
+# used with the other (build it into its own folder).
+PN_FLOP_TREE = TreeShape(
+    sizes=[StreetSizes([50], [100]), StreetSizes([75], []), StreetSizes([75], [])],
+    max_raises=1,
+    add_allin=False,
+)
+PN_TURN_RIVER_TREE = TreeShape(
+    sizes=[StreetSizes([50], [100]), StreetSizes([50, 75], [100]), StreetSizes([50, 75, 100], [100])],
+)
+
+# Three bet sizes on every street (1/3, 3/4 and 5/4 pot), raise pot, no all-in action
+# (Ruiqi, 2026-12-09): the solve picks the size per board. The flop tree keeps the three
+# sizes on the flop only, with one 3/4-pot bet on later streets to stay small; the turn and
+# river are re-solved live with all three.
+MULTI_SIZES = [33, 75, 125]
+MULTI_FLOP_TREE = TreeShape(
+    sizes=[StreetSizes(MULTI_SIZES, [100]), StreetSizes([75], []), StreetSizes([75], [])],
+    max_raises=1,
+    add_allin=False,
+)
+MULTI_TURN_RIVER_TREE = TreeShape(
+    sizes=[StreetSizes(MULTI_SIZES, [100]) for _ in range(3)],
+    add_allin=False,
+)
+
+# The same with an all-in action on the turn and river (Ruiqi, 2026-12-11): without it the
+# multi tree lost ~160 bb/100, mostly from not getting stacks in for value. The flop tree is
+# unchanged, so it uses the same flop library (flop_library_multi).
+MULTI_ALLIN_TURN_RIVER_TREE = TreeShape(sizes=[StreetSizes(MULTI_SIZES, [100]) for _ in range(3)])
+
+# name -> (flop tree, turn/river tree)
+TREES = {
+    "default": (FLOP_TREE, TURN_RIVER_TREE),
+    "pokernow": (PN_FLOP_TREE, PN_TURN_RIVER_TREE),
+    "multi": (MULTI_FLOP_TREE, MULTI_TURN_RIVER_TREE),
+    "multi_allin": (MULTI_FLOP_TREE, MULTI_ALLIN_TURN_RIVER_TREE),
+}
+
 
 class StreetSolve:
     def __init__(self, client: GTOpenClient, spot: PostflopSpot, status: dict[str, Any]):
@@ -64,22 +105,49 @@ class StreetSolve:
         shape: TreeShape,
         iterations: int,
         target_exploit_pct: float = 0.5,
+        bets: dict[int, list[float]] | None = None,
     ) -> StreetSolve:
+        """:meth:`build`, then :meth:`run`."""
+        out = cls.build(client, board, range_oop, range_ip, pot, stack, shape, bets)
+        out.run(iterations, target_exploit_pct)
+        return out
+
+    @classmethod
+    def build(
+        cls,
+        client: GTOpenClient,
+        board: list[str],
+        range_oop: str,
+        range_ip: str,
+        pot: float,
+        stack: float,
+        shape: TreeShape,
+        bets: dict[int, list[float]] | None = None,
+    ) -> StreetSolve:
+        """The tree, not solved yet, so that locks can go in first. ``bets``: player -> bet sizes (pot percent)
+        that replace ``shape``'s for that player on this street only (raises and later streets keep ``shape``)."""
+        street = len(board) - 3
+        sizes = [list(shape.sizes), list(shape.sizes)]
+        for player, bet in (bets or {}).items():
+            sizes[player][street] = replace(shape.sizes[street], bet=list(bet))
         spot = PostflopSpot(
             board="".join(board),
             range_oop=range_oop,
             range_ip=range_ip,
             starting_pot=pot,
             effective_stack=stack,
-            oop=shape.sizes,
-            ip=shape.sizes,
+            oop=sizes[0],
+            ip=sizes[1],
             allin_threshold_pct=shape.allin_threshold_pct,
             add_allin=shape.add_allin,
             max_raises=shape.max_raises,
         )
         client.build_spot(spot)
-        status = client.solve(max_iterations=iterations, target_exploit_pct=target_exploit_pct)
-        return cls(client, spot, status)
+        return cls(client, spot, {})
+
+    def run(self, iterations: int, target_exploit_pct: float = 0.5) -> None:
+        self.status = self.client.solve(max_iterations=iterations, target_exploit_pct=target_exploit_pct)
+        self._cache.clear()
 
     # ----------------------------------------------------------------- nodes
     def node(self, path: Path) -> dict[str, Any]:

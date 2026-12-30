@@ -111,6 +111,16 @@ def equity(
     return won / samples
 
 
+def river_strength(hole: tuple[str, ...], board: tuple[str, ...]) -> float:
+    """Share of all hands an opponent could hold that lose to ours on a full board; ties count half."""
+    if len(board) != 5:
+        raise ValueError("needs the full board")
+    mine = evaluate_cards(*hole, *board)  # lower is better
+    rest = [c for c in FULL_DECK if c not in hole and c not in board]
+    theirs = [evaluate_cards(a, b, *board) for i, a in enumerate(rest) for b in rest[i + 1 :]]
+    return sum(1.0 if mine < x else 0.5 if mine == x else 0.0 for x in theirs) / len(theirs)
+
+
 def range_equity(
     hole: tuple[str, ...],
     board: tuple[str, ...],
@@ -137,3 +147,69 @@ def range_equity(
         theirs = evaluate_cards(o1, o2, *runout)
         won += 1.0 if mine < theirs else 0.5 if mine == theirs else 0.0
     return won / samples
+
+
+def multi_range_equity(
+    hole: tuple[str, ...],
+    board: tuple[str, ...],
+    ranges: list[list[tuple[str, float]]],
+    samples: int = 300,
+    rng: random.Random | None = None,
+) -> float | None:
+    """Monte Carlo share of the pot (ties split) against several opponents, each holding
+    a combo from his own weighted range ("AhKd", weight). Opponents' combos that collide
+    with each other are redrawn. None when some range has no possible combo."""
+    rng = rng or random.Random()
+    dead = set(hole) | set(board)
+    lives = []
+    for combos in ranges:
+        live = [(c, w) for c, w in combos if w > 0 and c[:2] not in dead and c[2:] not in dead]
+        if not live:
+            return None
+        lives.append(([c for c, _ in live], [w for _, w in live]))
+    won, done = 0.0, 0
+    for _ in range(samples * 3):
+        if done >= samples:
+            break
+        taken = set(dead)
+        hands = []
+        for names, weights in lives:
+            opp = rng.choices(names, weights)[0]
+            o1, o2 = opp[:2], opp[2:]
+            if o1 in taken or o2 in taken:
+                break
+            taken |= {o1, o2}
+            hands.append((o1, o2))
+        else:
+            stub = [c for c in FULL_DECK if c not in taken]
+            runout = list(board) + rng.sample(stub, 5 - len(board))
+            mine = evaluate_cards(*hole, *runout)
+            best = min(evaluate_cards(a, b, *runout) for a, b in hands)
+            if mine < best:
+                won += 1.0
+            elif mine == best:
+                tied = sum(1 for a, b in hands if evaluate_cards(a, b, *runout) == mine)
+                won += 1.0 / (tied + 1)
+            done += 1
+    return won / done if done else None
+
+
+def class_combos(class_weights: list[float]) -> list[tuple[str, float]]:
+    """Expand 169 class weights (GTOpen order, see solvers.ranges) into weighted combos."""
+    from apai.solvers.ranges import class_label
+
+    out = []
+    for idx, w in enumerate(class_weights):
+        if w <= 0:
+            continue
+        label = class_label(idx)
+        r1, r2 = label[0], label[1]
+        if r1 == r2:
+            for i, s1 in enumerate(SUITS):
+                for s2 in SUITS[i + 1 :]:
+                    out.append((r1 + s1 + r2 + s2, w))
+        elif label.endswith("s"):
+            out += [(r1 + s + r2 + s, w) for s in SUITS]
+        else:
+            out += [(r1 + s1 + r2 + s2, w) for s1 in SUITS for s2 in SUITS if s1 != s2]
+    return out

@@ -30,6 +30,8 @@ class PreflopNode:
     actions: list[PreflopAction] = field(default_factory=list)
     strategy: list[float] = field(default_factory=list)  # action-major: a * 169 + class
     export: dict[str, Any] | None = None  # postflop ranges at pot_share nodes
+    live: list[str] = field(default_factory=list)  # positions still in (LazyPreflop only)
+    reaches: dict[str, list[float]] = field(default_factory=dict)  # position -> 169 class fractions
 
     def probs(self, cls: int) -> list[float]:
         p = [self.strategy[a * NUM_CLASSES + cls] for a in range(len(self.actions))]
@@ -91,3 +93,88 @@ def translate(node: PreflopNode, kind: str, to_bb: float, all_in: bool) -> int |
         if jam:
             return jam[0]
     return min(aggressive, key=lambda i: abs(math.log(max(acts[i].to_bb, 1e-9) / max(to_bb, 1e-9))))
+
+
+class LazyPreflop:
+    """A preflop game held in GTOpen, read node by node as play reaches it.
+
+    A 6-max tree has far too many nodes to copy out whole the way ``PreflopSolution``
+    does for heads-up, so nodes are fetched on first use and cached. The game is solved
+    once and kept with GTOpen's own save (``scripts/solve_ring_preflop.py``); a run loads
+    the save into its server with ``load``. The server holds one preflop game at a time.
+
+    Besides what ``PreflopSolution`` keeps, a node carries ``reaches`` (per position, the
+    fraction of each of the 169 classes still in that player's range; empty when folded)
+    and ``live`` (positions still in the hand), which a multiway pot uses as ranges.
+    """
+
+    def __init__(self, client: GTOpenClient, game: PreflopGame, name: str | None = None):
+        self.client = client
+        self.game = game
+        self.name = name
+        self.nodes: dict[tuple[int, ...], PreflopNode | None] = {}
+
+    @classmethod
+    def load(cls, client: GTOpenClient, name: str) -> LazyPreflop:
+        info = client.preflop_load(name)
+        cfg = info["config"]
+        game = PreflopGame(
+            positions=list(cfg["positions"]),
+            stack_bb=float(cfg["stack"]),
+            posts=list(cfg["posts"]),
+            open_raises=list(cfg.get("open_raises", [2.5])),
+            raise_mults=list(cfg.get("raise_mults", [3.0])),
+            limp=bool(cfg.get("limp", False)),
+            max_raises=int(cfg.get("max_raises", 4)),
+            add_allin=bool(cfg.get("add_allin", True)),
+            allin_threshold=float(cfg.get("allin_threshold", 0.4)),
+        )
+        return cls(client, game, name)
+
+    @classmethod
+    def solve(
+        cls,
+        client: GTOpenClient,
+        game: PreflopGame,
+        iterations: int = 3000,
+        target_gap: float = 0.01,
+        save_as: str | None = None,
+    ) -> LazyPreflop:
+        client.preflop_build(game)
+        client.preflop_solve(iterations=iterations, target_gap=target_gap)
+        if save_as:
+            client.preflop_save(save_as)
+        return cls(client, game, save_as)
+
+    def node(self, path: tuple[int, ...]) -> PreflopNode | None:
+        if path not in self.nodes:
+            self.nodes[path] = self._fetch(path)
+        return self.nodes[path]
+
+    def _fetch(self, path: tuple[int, ...]) -> PreflopNode | None:
+        try:
+            if self.name and getattr(self.client, "preflop_loaded", self.name) != self.name:
+                self.client.preflop_load(self.name)  # e.g. a heads-up solve replaced it
+            raw = self.client.preflop_node(list(path))
+        except Exception:  # noqa: BLE001 - a path the tree does not have
+            return None
+        node = PreflopNode(path, raw["kind"], raw.get("actor_pos"))
+        node.live = [
+            p for p, alive in zip(raw.get("positions", []), raw.get("live", []), strict=False) if alive
+        ]
+        node.reaches = {
+            p: list(r)
+            for p, r in zip(raw.get("positions", []), raw.get("reaches_all", []), strict=False)
+            if r
+        }
+        if raw["kind"] == "action":
+            if raw.get("strategy") is None:  # unreached line: GTOpen gives no strategy
+                return None
+            node.actions = [PreflopAction(a["label"], a["kind"], float(a["to"])) for a in raw["actions"]]
+            node.strategy = list(raw["strategy"])
+        elif raw["kind"] == "pot_share" and raw.get("exportable"):
+            try:
+                node.export = self.client.preflop_export(list(path))
+            except Exception:  # noqa: BLE001
+                node.export = None
+        return node

@@ -186,3 +186,155 @@ def test_raise_beyond_the_tree_is_answered_against_the_continuing_range():
     obs.hole_cards = ("5h", "6h")
     obs.board = ("Kc", "9d", "2s")
     assert agent._beyond_tree(obs, path).kind is ActionKind.FOLD
+
+
+def test_first_read_refreshes_early_then_every_refresh():
+    tr = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    versions = []
+    for i in range(12):
+        tr.observe(_hand(i))
+        versions.append((tr.version, tr.read_hands))
+    # reads at 2, 4 (early), 6, 12 (every refresh); none at 8 or 10
+    assert versions[1] == (1, 2) and versions[3] == (2, 4) and versions[5] == (3, 6)
+    assert versions[9] == (3, 6) and versions[11] == (4, 12)
+
+
+def test_tracker_state_roundtrip_keeps_read_hands():
+    tr = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    for i in range(5):
+        tr.observe(_hand(i))
+    again = ReadTracker("b", refresh=6, min_chances=1, first_read=2)
+    again.restore(tr.state())
+    assert (again.hands, again.version, again.read_hands) == (5, 2, 4)
+    assert again.summary() == tr.summary()
+    old = tr.state()
+    del old["read_hands"]  # checkpoints written before read_hands existed
+    again.restore(old)
+    assert again.read_hands == 0
+
+
+def test_trust_ramp_scales_trust_by_hands_behind_the_read():
+    import apai.agents.offset_gto as og
+    from apai.solvers.gtopen import GTOpenClient
+
+    tr = ReadTracker("b", refresh=200, first_read=50)
+    agent = og.OffsetGtoAgent(GTOpenClient("http://127.0.0.1:9"), tr, trust=0.3, trust_ramp=200)
+    for hands, want in [(50, 0.075), (100, 0.15), (200, 0.3), (400, 0.3)]:
+        tr.read_hands = hands
+        assert abs(agent.effective_trust() - want) < 1e-9
+    agent.trust_ramp = None
+    tr.read_hands = 50
+    assert agent.effective_trust() == 0.3
+
+
+def test_trust_keeps_rising_past_the_ramp_to_trust_max():
+    import apai.agents.offset_gto as og
+    from apai.solvers.gtopen import GTOpenClient
+
+    tr = ReadTracker("b", refresh=200, first_read=50)
+    agent = og.OffsetGtoAgent(
+        GTOpenClient("http://127.0.0.1:9"), tr, trust=0.3, trust_ramp=200, trust_max=0.6, trust_max_hands=1000
+    )
+    for hands, want in [(50, 0.075), (200, 0.3), (400, 0.375), (600, 0.45), (1000, 0.6), (3000, 0.6)]:
+        tr.read_hands = hands
+        assert abs(agent.effective_trust() - want) < 1e-9
+    assert og.ramped_trust(0.3, 50, None, 0.6, 1000) == 0.315
+
+
+def test_bounds_follow_the_same_cells_and_narrow_with_evidence():
+    from apai.agents.offset_gto import bounds_from_counts
+
+    few = {("flop", "caller", "facing_bet"): RoleCounts([2, 18, 0])}
+    many = {("flop", "caller", "facing_bet"): RoleCounts([20, 180, 0])}
+    lo_f, hi_f = bounds_from_counts(few)("flop", "caller", "facing_bet")
+    lo_m, hi_m = bounds_from_counts(many)("flop", "caller", "facing_bet")
+    assert hi_m[FOLD] - lo_m[FOLD] < hi_f[FOLD] - lo_f[FOLD]
+    assert lo_m[FOLD] < 0.1 < hi_m[FOLD]
+    # turn has no counts of its own: falls back like the targets do, or None
+    assert bounds_from_counts(few)("turn", "caller", "facing_bet") is None
+    merged = {**few, ("postflop", "caller", "facing_bet"): RoleCounts([2, 18, 0])}
+    assert bounds_from_counts(merged)("turn", "caller", "facing_bet") is not None
+
+
+def test_ci_level_passes_bounds_to_the_locks(monkeypatch):
+    import apai.agents.offset_gto as og
+    from apai.agents.gto_hu import HeadsUpGtoAgent
+    from apai.solvers.gtopen import GTOpenClient
+    from apai.solvers.postflop import StreetSolve
+
+    tr = ReadTracker("b")
+    tr._cells = {("postflop", "caller", "facing_bet"): RoleCounts([30, 0, 0])}
+    client = GTOpenClient("http://127.0.0.1:9")
+    agent = og.OffsetGtoAgent(client, tr, trust=0.3, ci_level=0.9)
+
+    def plain(self, obs):
+        self._solve = StreetSolve.__new__(StreetSolve)
+        self._solve._cache = {}
+        return True
+
+    seen = {}
+
+    def locks(*a, **k):
+        seen["bounds"] = k.get("bounds")
+        return type("R", (), {"locked": 0, "gated": 2})()
+
+    monkeypatch.setattr(HeadsUpGtoAgent, "_start_street", plain)
+    monkeypatch.setattr(og, "villain_nodes", lambda *a, **k: ["node"])
+    monkeypatch.setattr(og, "apply_locks", locks)
+    monkeypatch.setattr(og.OffsetGtoAgent, "_player", lambda self, obs, seat: 0)
+    obs = type("Obs", (), {"street": Street.FLOP, "seat": 0, "actions": []})()
+    assert agent._start_street(obs)
+    lo, hi = seen["bounds"]("flop", "caller", "facing_bet")
+    assert hi[FOLD] > lo[FOLD] > 0.5
+    assert agent.stats["offset_gated_nodes"] == 2
+
+
+def test_size_buckets_follow_the_pokernow_buttons():
+    from apai.features.roles import size_bucket
+
+    assert [size_bucket(f) for f in (0.33, 0.5, 0.66, 0.75, 1.0, 1.4, 1.5, 8)] == [
+        "50",
+        "50",
+        "75",
+        "75",
+        "100",
+        "100",
+        "allin",
+        "allin",
+    ]
+
+
+def test_read_by_size_never_carries_a_small_bet_fold_rate_to_a_jam():
+    tr = ReadTracker("b", refresh=3, min_chances=2, by_size=True)
+    for i in range(3):
+        tr.observe(_hand(i))  # b folds to a 4-chip bet into 12: a 1/3-pot bet -> "50"
+    s = tr.summary()
+    assert s["flop/caller/facing_bet@50"] == [3, 0, 0]
+    assert s["postflop/caller/facing_bet@50"] == [3, 0, 0]
+    assert s["flop/caller/facing_bet"] == [3, 0, 0]  # all sizes together: the size_prior base
+    tg = tr.targets()
+    assert tg("flop", "caller", "facing_bet@50")[FOLD] > 0.5
+    assert np.allclose(tg("turn", "caller", "facing_bet@50"), tg("flop", "caller", "facing_bet@50"))
+    # no read at other sizes: those nodes stay at the solved strategy
+    assert tg("flop", "caller", "facing_bet@allin") is None
+    assert tg("flop", "caller", "facing_bet@100") is None
+    assert tg("flop", "caller", "donk") is not None  # unsized situations as before
+    again = ReadTracker("b", refresh=3, by_size=True)
+    again.restore(tr.state())
+    assert again.summary() == s
+
+
+def test_size_prior_starts_a_thin_size_from_the_all_sizes_read():
+    tr = ReadTracker("b", refresh=3, min_chances=2, by_size=True, size_prior=10)
+    for i in range(3):
+        tr.observe(_hand(i))  # three folds facing 1/3 pot, nothing at other sizes
+    tg = tr.targets()
+    allsizes = ReadTracker("b", refresh=3, min_chances=2)
+    for i in range(3):
+        allsizes.observe(_hand(i))
+    unsized = allsizes.targets()("flop", "caller", "facing_bet")
+    # no jam seen yet: the jam node gets the all-sizes read, as without size buckets
+    assert np.allclose(tg("flop", "caller", "facing_bet@allin"), unsized)
+    # the size that was seen moves on from it toward its own counts
+    assert tg("flop", "caller", "facing_bet@50")[FOLD] > unsized[FOLD]
+    assert tr.bounds()("flop", "caller", "facing_bet@allin") is not None

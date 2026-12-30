@@ -23,13 +23,17 @@ from pathlib import Path
 
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
-from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker
+from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, aggr_limits
+from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
 from apai.eval.metrics import summarize
+from apai.eval.river_replay import RiverAgent, RiverReplays, TurnKeeper
+from apai.modeling.trained_read import TrainedRead
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
+from apai.solvers.postflop import TREES
 
 
 def street_ints(spec: str) -> dict[Street, int]:
@@ -77,9 +81,92 @@ def main() -> None:
     ap.add_argument(
         "--flop-library", type=Path, default=None, help="precomputed flops (build_flop_library.py)"
     )
-    ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
-    ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
+    ap.add_argument("--tree", choices=sorted(TREES), default="default", help="bet sizes (postflop.TREES)")
+    ap.add_argument(
+        "--pure-above",
+        type=float,
+        default=None,
+        help="play the top action for sure when the solve gives it at least this share",
+    )
+    ap.add_argument(
+        "--exact-size",
+        action="store_true",
+        help="turn and river: solve again with the opponent's real bet size when the tree lacks it",
+    )
+    ap.add_argument(
+        "--bot-bet-sizes",
+        default="",
+        help="the bot opens postflop betting with a random one of these pot fractions instead of "
+        "its own size (e.g. 0.08,0.15,0.25,1.5,2)",
+    )
+    ap.add_argument("--agent", choices=["gto", "offset", "trained"], default="gto")
+    ap.add_argument("--trust", type=float, default=0.5, help="offset, trained: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
+    ap.add_argument(
+        "--first-read", type=int, default=None, help="offset: early reads every N hands until --refresh"
+    )
+    ap.add_argument(
+        "--trust-ramp",
+        type=int,
+        default=None,
+        help="offset: a read from fewer hands than N gets trust * hands / N",
+    )
+    ap.add_argument(
+        "--trust-max",
+        type=float,
+        default=None,
+        help="offset: past the ramp, trust keeps rising to this at --trust-max-hands",
+    )
+    ap.add_argument("--trust-max-hands", type=int, default=None, help="offset: see --trust-max")
+    ap.add_argument(
+        "--size-buckets",
+        action="store_true",
+        help="offset: keep the read facing a bet per size faced (1/2, 3/4, pot, bigger)",
+    )
+    ap.add_argument(
+        "--size-prior",
+        type=float,
+        default=0.0,
+        help="offset, with --size-buckets: a size with little data starts from the all-sizes "
+        "read, weighing as this many chances (0: no read until the size has its own)",
+    )
+    ap.add_argument(
+        "--fold-curve",
+        action="store_true",
+        help="offset: the read's fold share facing a bet follows the bet size, along one curve "
+        "per opponent (apai.modeling.fold_curve)",
+    )
+    ap.add_argument(
+        "--raise-reads",
+        action="store_true",
+        help="offset: read the opponent's answers to raises apart from his answers to bets, and let "
+        "his raising hands call an all-in",
+    )
+    ap.add_argument(
+        "--relative-reads",
+        action="store_true",
+        help="offset: apply the read as a change from each node's solved play, so the bot "
+        "still answers big bets differently from small ones",
+    )
+    ap.add_argument(
+        "--ci-level",
+        type=float,
+        default=None,
+        help="offset: lock each node only to the edge of the read's confidence box at this level",
+    )
+    ap.add_argument(
+        "--pf-reads",
+        action="store_true",
+        help="offset: in a flop solve, give the opponent the preflop range his preflop read "
+        "implies (strength order) instead of the GTO range",
+    )
+    ap.add_argument(
+        "--pf-reads-aggr",
+        default="",
+        help="offset, with --pf-reads: LOW,HIGH limits on the opponent's unbet postflop "
+        "aggression; above LOW his read range blends back toward GTO, from HIGH on it is not "
+        "used (e.g. 0.65,0.75; default: no limit)",
+    )
     ap.add_argument("--offset-streets", default="flop,turn,river", help="offset: streets re-solved")
     ap.add_argument(
         "--later-cards", type=int, default=0, help="offset: river cards locked in a turn solve (0: none)"
@@ -111,6 +198,28 @@ def main() -> None:
         "to <tag>.<opponent>.hands.jsonl, for analysis only; on --resume, keep the last line per hand",
     )
     ap.add_argument(
+        "--river-jam-guard",
+        type=float,
+        default=None,
+        metavar="SHARE",
+        help="offset: jam the river on the read's word only with a hand that beats this share of all hands",
+    )
+    ap.add_argument(
+        "--river-arms",
+        default="live,gto",
+        help="with --river-replays: live (the match's settings), gto (no river read), guard "
+        "(live with --river-jam-guard 0.9)",
+    )
+    ap.add_argument(
+        "--river-replays",
+        type=int,
+        default=0,
+        metavar="N",
+        help="offset: finish every hand that reaches the river with a read on N other river cards as well, "
+        "once per arm of --river-arms, into <tag>.<opponent>.rivers.jsonl; the match itself "
+        "is not changed (compare_rivers.py)",
+    )
+    ap.add_argument(
         "--start-at",
         default=None,
         help="resume: skip the opponents before this one, keeping each opponent's seed (and decks)",
@@ -126,6 +235,8 @@ def main() -> None:
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
+    if args.river_replays and args.agent != "offset":
+        ap.error("--river-replays needs --agent offset")
 
     iters = {Street.FLOP: args.flop_iters, Street.TURN: args.turn_iters, Street.RIVER: args.river_iters}
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-gto-vs-bots"
@@ -140,7 +251,7 @@ def main() -> None:
         "matches": [],
     }
     if args.resume and out.exists():
-        report["matches"] = json.loads(out.read_text())["matches"]
+        report["matches"] = json.loads(out.read_text(encoding="utf-8"))["matches"]
     done = {m["opponent"] for m in report["matches"]}
 
     server = (
@@ -157,24 +268,65 @@ def main() -> None:
                 seed=args.seed + k,
                 iterations=iters,
                 beyond_tree=not args.no_beyond_tree,
+                pure_above=args.pure_above,
+                exact_size=args.exact_size,
+                flop_tree=TREES[args.tree][0],
+                later_tree=TREES[args.tree][1],
                 flop_library=FlopLibrary(args.flop_library) if args.flop_library else None,
             )
             tracker = None
             if args.agent == "offset":
-                tracker = ReadTracker(name, refresh=args.refresh)
-                gto = OffsetGtoAgent(
-                    client,
-                    tracker,
+                tracker = ReadTracker(
+                    name,
+                    refresh=args.refresh,
+                    first_read=args.first_read,
+                    by_size=args.size_buckets,
+                    size_prior=args.size_prior,
+                    fold_curve=args.fold_curve,
+                    raise_reads=args.raise_reads,
+                )
+                settings = dict(
                     trust=args.trust,
-                    offset_streets=tuple(Street(x) for x in args.offset_streets.split(",")),
                     later_cards=args.later_cards,
+                    trust_ramp=args.trust_ramp,
+                    trust_max=args.trust_max,
+                    trust_max_hands=args.trust_max_hands,
+                    ci_level=args.ci_level,
+                    pf_reads=args.pf_reads,
+                    pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+                    relative_reads=args.relative_reads,
+                    river_jam_guard=args.river_jam_guard,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,
                 )
+                streets = tuple(Street(x) for x in args.offset_streets.split(","))
+                if args.river_replays:
+                    gto = TurnKeeper(
+                        client, tracker, offset_streets=streets, n_cards=args.river_replays, **settings
+                    )
+                else:
+                    gto = OffsetGtoAgent(client, tracker, offset_streets=streets, **settings)
+            elif args.agent == "trained":
+                tracker = PlayerRead(name, TrainedRead.load())
+                gto = TrainedGtoAgent(client, tracker, trust=args.trust, **common)
             else:
                 gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
+            if args.bot_bet_sizes:
+                opp.bet_sizes = [float(x) for x in args.bot_bet_sizes.split(",")]
+            rivers = (
+                RiverReplays(
+                    gto,
+                    opp,
+                    lambda extra, tracker=tracker, settings=settings, streets=streets: RiverAgent(
+                        client, tracker, **{"offset_streets": streets, **settings, **extra}
+                    ),
+                    args.river_arms.split(","),
+                )
+                if args.river_replays
+                else None
+            )
             if name in done:
                 print(f"{name:8s} already in {out.name}, skipped", flush=True)
                 continue
@@ -183,7 +335,7 @@ def main() -> None:
             chips: list[int] = []
             spent = 0.0
             if args.resume and ck.exists():
-                saved = json.loads(ck.read_text())
+                saved = json.loads(ck.read_text(encoding="utf-8"))
                 chips, spent = saved["chips"], saved["seconds"]
                 gto.stats.update(saved["agent_stats"])
                 if tracker and saved.get("tracker"):
@@ -192,7 +344,14 @@ def main() -> None:
             start_deck = len(chips) // 2
             t = time.monotonic()
 
-            hands_file = (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a") if args.save_hands else None
+            hands_file = (
+                (out_dir / f"{args.tag}.{name}.hands.jsonl").open("a", encoding="utf-8")
+                if args.save_hands
+                else None
+            )
+            rivers_file = (
+                (out_dir / f"{args.tag}.{name}.rivers.jsonl").open("a", encoding="utf-8") if rivers else None
+            )
             last_stats = dict(gto.stats)
 
             def on_hand(
@@ -206,7 +365,15 @@ def main() -> None:
                 name=name,
                 hands_file=hands_file,
                 last_stats=last_stats,
+                rivers=rivers,
+                rivers_file=rivers_file,
+                deck_seed=args.seed + k,
             ):
+                if rivers:  # before the tracker sees the hand: both arms use the read it was played with
+                    for card, arm, again in rivers.play(hist, f"{deck_seed}/{len(chips)}"):
+                        row = {"card": card, "arm": arm, **hand_record(again, len(chips), {}, {})}
+                        rivers_file.write(json.dumps(row) + "\n")
+                    rivers_file.flush()
                 if tracker:
                     tracker.observe(hist)
                 chips.append(hist.payoffs[hist.players.index("gto")])
@@ -225,7 +392,7 @@ def main() -> None:
                         "tracker": tracker.state() if tracker else None,
                     }
                     tmp = ck.with_suffix(".tmp")
-                    tmp.write_text(json.dumps(state))
+                    tmp.write_text(json.dumps(state), encoding="utf-8")
                     tmp.replace(ck)
 
             res = run_match(
@@ -239,6 +406,8 @@ def main() -> None:
             )
             if hands_file:
                 hands_file.close()
+            if rivers_file:
+                rivers_file.close()
             res.results["gto"] = chips
             res.summaries["gto"] = summarize(chips, res.config.big_blind, res.block_size)
             s = res.summaries["gto"].to_dict()
@@ -251,10 +420,12 @@ def main() -> None:
                 "agent_stats": {k2: round(v, 2) if isinstance(v, float) else v for k2, v in stats.items()},
                 "gto_chips_per_hand": res.results["gto"],  # play order; blocks of 2 = one deck, both seats
             }
+            if rivers:
+                row["river_stats"] = {arm: dict(a.stats) for arm, a in rivers.arms.items()}  # last start only
             if tracker:
                 row["read"] = {"refreshes": tracker.version, "counts": tracker.summary()}
             report["matches"].append(row)
-            out.write_text(json.dumps(report, indent=2))
+            out.write_text(json.dumps(report, indent=2), encoding="utf-8")
             print(
                 f"{name:8s} {s['bb_per_100']:+8.1f} bb/100  95% CI ±{s['ci95_bb_per_100']:.1f}  "
                 f"hands {s['hands']}  fallback {row['fallback_share']:.1%}  {row['seconds']:.0f}s",
