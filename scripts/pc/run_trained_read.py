@@ -29,7 +29,9 @@ base.RUNS = [
     for seed in (50, 60)
     for arm, flags in ARMS.items()
 ]
-base.RUNS += [(f"{arm}-s{SMOKE}", SMOKE, ["--opponents", "station_v3", *f, "--decks", "40"]) for arm, f in ARMS.items()]
+base.RUNS += [
+    (f"{arm}-s{SMOKE}", SMOKE, ["--opponents", "station_v3", *f, "--decks", "40"]) for arm, f in ARMS.items()
+]
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
