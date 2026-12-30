@@ -6,9 +6,10 @@
 
 ## 分支
 
-- **实盘分支是 `claude/project-thread-98ey6t`**。`main` 停在 PR #7，已经过时。
-  新工作从 98ey6t 拉分支，PR 的 base 也设成 98ey6t。云端会话默认检出 `main`，那里没有本文件，
-  开工前先切过来。
+- **实盘分支是 `claude/project-thread-98ey6t`**，它比 `main` 新。新工作从 98ey6t 拉分支，PR 的 base 也设成
+  98ey6t。云端会话默认检出 `main`，开工前先切过来。
+- `main` 只用来同步：GitHub 首页和新会话看到的是它。README、CLAUDE.md 或实盘打法变了之后，
+  开一个 98ey6t → `main` 的 PR，CI 全绿后用 merge commit 合并。不要删掉 98ey6t，也不要直接往 `main` 提交。
 - PR 由 Claude 自己审查，CI 全绿后自己合并，不用逐个问（Ruiqi，2026-12-25）。会改变实盘打法的
   改动除外：合并和更新电脑之前先问 Ruiqi。
 - PC 上的建议服务跑在 worktree `apai-work\live-suggest`（检出 98ey6t）。改了代码要
