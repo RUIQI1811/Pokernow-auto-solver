@@ -119,10 +119,25 @@ REPO_PATH = re.compile(
 )
 
 
+READMES = ("README.md", "README.en.md")
+
+
+def test_every_doc_is_linked_from_both_readmes():
+    """The README listed what had been tried only up to phase 7 while the docs went on to phase 13."""
+    report(
+        [
+            f"{readme}: no link to {doc}: add it, to the table of what has been tried if it is an experiment"
+            for readme in READMES
+            for doc in (p.relative_to(ROOT).as_posix() for p in files(("docs",), ".md"))
+            if f"({doc})" not in (ROOT / readme).read_text(encoding="utf-8")
+        ]
+    )
+
+
 def test_files_named_in_code_and_rules_exist():
     """A renamed doc left five dead pointers behind, two of them in error messages. The records
     in docs/ are not checked: they may name what existed then."""
-    rules = [ROOT / "CLAUDE.md", ROOT / "README.md", *files((".claude",), ".md")]
+    rules = [*(ROOT / f for f in ("CLAUDE.md", "AGENTS.md", *READMES)), *files((".claude",), ".md")]
     report(
         [
             f"{p.relative_to(ROOT)}:{n}: {name} does not exist: fix or drop the pointer"

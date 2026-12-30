@@ -6,7 +6,7 @@ argument-hint: [任务名或实验名，可选，例如 apai-ring6-r6]
 检查对象：$ARGUMENTS（为空就查所有 `apai-*` 任务）
 
 **只读检查**：不开、不停任何任务，不杀进程，不改文件。发现问题告诉 Ruiqi 并给出建议的命令，
-等他同意再动手。在 Windows 上用 cmd 语法；Git Bash 里 `schtasks` 开关写成 `//query`。
+等 Ruiqi 同意再动手。在 Windows 上用 cmd 语法；Git Bash 里 `schtasks` 开关写成 `//query`。
 
 1. **任务状态**
    `schtasks /query /fo LIST /v /tn <任务名>`，没给名字就
