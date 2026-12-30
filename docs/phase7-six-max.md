@@ -146,5 +146,9 @@ Nit) stays flat.
   The preflop save is reloaded automatically when a heads-up preflop solve took the
   server's preflop slot. Stacks: the preflop table is 100bb whatever the real stacks
   (postflop solves use the real ones).
-* 200bb: solve `ring6-200bb`, rerun the checks.
-* 3-way pots: GTOpen 3-way solve if the multiway results show the rule loses much.
+* Table sizes on the PC (2026-12-21, all 100bb, limps allowed): 3 to 6 players with at most 4 raises, 7 with 3
+  (with 4 the solve would have taken 12 to 20 hours), 8 and 9 with 2, so there is no 4-bet in their trees (the larger 9-player tree
+  does not fit in the card's 16 GB). Only the 6-player table has been measured in matches.
+* 200bb: solve `ring6-200bb`, rerun the checks. Not done.
+* 3-way pots: done in docs/phase9-multiway-search.md, live since 2026-12-27. Four or more players on the flop still
+  get the rule.
