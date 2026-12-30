@@ -34,6 +34,8 @@ class BenchmarkAgent:
     :class:`~apai.agents.gto_hu.HeadsUpGtoAgent`); not used with more players.
     ``fold_curve``: his fold share follows the bet size (see :class:`ReadTracker`).
     ``raise_reads``: his answers to raises are read apart from his answers to bets (same place).
+    ``river_jam_guard``: heads-up, no thin river jams on the read's word (see
+    :class:`~apai.agents.offset_gto.OffsetGtoAgent`); not used with more players.
     ``multiway_search``: with three players on the flop, solve the street instead of using the
     multiway rule (docs/phase9-multiway-search.md).
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
@@ -63,6 +65,7 @@ class BenchmarkAgent:
         fold_curve: bool = False,
         raise_reads: bool = False,
         multiway_search: bool = False,
+        river_jam_guard: float | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -75,6 +78,7 @@ class BenchmarkAgent:
         self.fold_curve = fold_curve
         self.raise_reads = raise_reads
         self.multiway_search = multiway_search
+        self.river_jam_guard = river_jam_guard
         self.pf_reads_aggr = pf_reads_aggr
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
@@ -134,6 +138,7 @@ class BenchmarkAgent:
                 later_tree=TREES[self.tree][1],
                 flop_library=self.flop_library,
                 exact_size=self.exact_size,
+                river_jam_guard=self.river_jam_guard,
                 name="apai",
             )
         if opp != self.opponent:

@@ -2,15 +2,14 @@
 
 A match with reads on every street costs several seconds per hand, nearly all of it on the flop; the river
 costs a tenth of that. So when only the river's play is in question, one match supplies the turns, and every
-turn is finished on several new river cards by both arms: ``live`` (reads) and ``gto`` (none). Both start
-from the same ranges, cards and random numbers, so they differ in nothing but the river
+turn is finished on several new river cards by every arm (:data:`ARMS`). All start from the same ranges, cards and random numbers, so they differ in nothing but the river
 (docs/phase12-low-variance-compare.md). For tests against bots only.
 """
 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from apai.agents.offset_gto import OffsetGtoAgent
@@ -19,7 +18,12 @@ from apai.env.table import Table, TableConfig
 from apai.eval.card_tables import CARDS
 from apai.eval.luck import stacked_deck
 
-ARMS = {"live": (Street.FLOP, Street.TURN, Street.RIVER), "gto": (Street.FLOP, Street.TURN)}
+# what an arm changes in the settings of the match
+ARMS: dict[str, dict[str, Any]] = {
+    "live": {},
+    "gto": {"offset_streets": (Street.FLOP, Street.TURN)},  # no read on the river
+    "guard": {"river_jam_guard": 0.9},  # the read, but no thin jams on its word
+}
 
 
 class TurnKeeper(OffsetGtoAgent):
@@ -70,13 +74,17 @@ class _Resumed:
 
 
 class RiverReplays:
-    """``make(offset_streets)`` builds the river agent of an arm, with the settings of the match."""
+    """``make(extra)`` builds the river agent of an arm: the settings of the match with ``extra``."""
 
     def __init__(
-        self, keeper: TurnKeeper, bot: Any, make: Callable[[tuple[Street, ...]], RiverAgent]
+        self,
+        keeper: TurnKeeper,
+        bot: Any,
+        make: Callable[[dict[str, Any]], RiverAgent],
+        arms: Sequence[str] = ("live", "gto"),
     ) -> None:
         self.keeper, self.bot = keeper, bot
-        self.arms = {name: make(streets) for name, streets in ARMS.items()}
+        self.arms = {name: make(ARMS[name]) for name in arms}
 
     def play(self, hist: HandHistory, seed: str) -> list[tuple[str, str, HandHistory]]:
         """(river card, arm, hand) for up to ``n_cards`` cards that nobody holds."""

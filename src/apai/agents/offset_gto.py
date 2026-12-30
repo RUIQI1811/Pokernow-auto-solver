@@ -26,7 +26,8 @@ from collections import defaultdict
 import numpy as np
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
-from apai.core.types import ActionKind, HandHistory, Observation, Street
+from apai.agents.hand_strength import river_strength
+from apai.core.types import Action, ActionKind, HandHistory, Observation, Street
 from apai.features.decisions import AGGRESSIVE, FOLD
 from apai.features.roles import RoleCounts, base_situation, role_actions, role_table
 from apai.modeling.fold_curve import FacingCounts, FoldCurve, pot_odds
@@ -42,6 +43,9 @@ _LOCK_STREETS = {
     Street.TURN: {"turn", "river"},
     Street.RIVER: {"river"},
 }
+
+
+JAM_POTS = 2.0  # a bet or raise of at least this many pots counts as a jam, like an all-in
 
 
 def _merged(street: str, role: str, sit: str) -> tuple[str, str, str]:
@@ -407,6 +411,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         pf_reads: bool = False,
         pf_reads_aggr: tuple[float, float] | None = None,
         relative_reads: bool = False,
+        river_jam_guard: float | None = None,
         **kwargs,
     ) -> None:
         """``offset_streets``: streets that get the lock and re-solve (leaving the flop out
@@ -433,7 +438,12 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         (see :func:`pf_read_weight`); None: the read range whatever his aggression.
         ``relative_reads``: apply the read as a change from each node's solved shares, so a
         villain who folds less than equilibrium still folds more to big bets than to small
-        ones (see :func:`~apai.solvers.locking.relative_targets`)."""
+        ones (see :func:`~apai.solvers.locking.relative_targets`).
+        ``river_jam_guard``: on the river, a jam (all-in, or :data:`JAM_POTS` pots and more) that comes
+        from the read needs a hand that beats at least this share of all hands. With less, the rest
+        of the river is played from the plain GTO solve, which may still jam. The read takes his answers
+        to small bets for his answers to jams and so jams too thin
+        (docs/phase12-low-variance-compare.md). Heads-up only; None: off."""
         super().__init__(client, name=name, **kwargs)
         self.tracker = tracker
         self.trust = trust
@@ -447,6 +457,8 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
         self._pf_targets = None  # preflop read for the flop solve being started
         self._pf_weight = 1.0  # share of that read in the range (pf_read_weight)
         self.relative_reads = relative_reads
+        self.river_jam_guard = river_jam_guard
+        self._read_in_solve = False  # the current solve is locked to the read
         self.base_iterations = {**self.iterations, **(base_iterations or {})}
         self.resolve_iterations = {**self.iterations, **(resolve_iterations or {})}
         self._library = self.flop_library
@@ -456,7 +468,41 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
             self.trust, self.tracker.read_hands, self.trust_ramp, self.trust_max, self.trust_max_hands
         )
 
+    def _postflop_action(self, obs: Observation) -> Action | None:
+        before = self.rng.getstate()
+        action = super()._postflop_action(obs)
+        if action is None or not self._thin_jam(obs, action):
+            return action
+        mix, pure = self.last_mix, self.last_pure
+        try:
+            self._read_in_solve = False
+            HeadsUpGtoAgent._start_street(self, obs)  # the same river, from the same ranges
+            self.rng.setstate(before)  # the draw that plain GTO would have made
+            gto = super()._postflop_action(obs)
+        except GTOpenError:
+            gto = None
+        if gto is None:  # keep the read's action; another decision on this river solves again
+            self._solve_street = None
+            self.last_mix, self.last_pure = mix, pure
+            self.stats["river_jam_guard_errors"] += 1
+            return action
+        self.stats["river_jam_guard"] += 1
+        self.stats["river_jam_guard_changed"] += gto != action
+        return gto
+
+    def _thin_jam(self, obs: Observation, action: Action) -> bool:
+        """The read wants a river jam with a hand below ``river_jam_guard``."""
+        if self.river_jam_guard is None or obs.street is not Street.RIVER or not self._read_in_solve:
+            return False
+        if action.kind not in (ActionKind.BET, ActionKind.RAISE):
+            return False
+        all_in = min(p.stack + p.street_bet for p in obs.players if not p.folded)  # ours or his
+        if action.amount < all_in and action.amount - obs.me.street_bet < JAM_POTS * obs.pot:
+            return False
+        return river_strength(obs.hole_cards, obs.board) < self.river_jam_guard
+
     def _start_street(self, obs: Observation) -> bool:
+        self._read_in_solve = False
         targets = self.tracker.targets() if obs.street in self.offset_streets else None
         if targets is None:
             return super()._start_street(obs)
@@ -536,6 +582,7 @@ class OffsetGtoAgent(HeadsUpGtoAgent):
                 target_exploit_pct=self.target_exploit_pct,
             )
             self._solve._cache.clear()
+            self._read_in_solve = True
             self.stats[f"offset_{obs.street.value}"] += 1
             self.stats["offset_locked_nodes"] += rep.locked
         self.stats[f"offset_seconds_{obs.street.value}"] += time.monotonic() - t

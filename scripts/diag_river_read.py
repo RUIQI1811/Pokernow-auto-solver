@@ -199,7 +199,8 @@ def main() -> None:
                 if args.replays:
                     rivers = load_rivers(Path(f"{run_}.{bot}.rivers.jsonl"), hands)
                     for i in sorted(rivers):
-                        for arms in rivers[i].values():
+                        for hands_by_arm in rivers[i].values():
+                            arms = {arm: hands_by_arm[arm] for arm in ("live", "gto")}
                             jobs.append((i // 2, i, arms, read[i], 1 / len(rivers[i])))
                 else:
                     for i in sorted(hands):

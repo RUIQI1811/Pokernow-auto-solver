@@ -196,12 +196,25 @@ def main() -> None:
         "to <tag>.<opponent>.hands.jsonl, for analysis only; on --resume, keep the last line per hand",
     )
     ap.add_argument(
+        "--river-jam-guard",
+        type=float,
+        default=None,
+        metavar="SHARE",
+        help="offset: jam the river on the read's word only with a hand that beats this share of all hands",
+    )
+    ap.add_argument(
+        "--river-arms",
+        default="live,gto",
+        help="with --river-replays: live (the match's settings), gto (no river read), guard "
+        "(live with --river-jam-guard 0.9)",
+    )
+    ap.add_argument(
         "--river-replays",
         type=int,
         default=0,
         metavar="N",
         help="offset: finish every hand that reaches the river with a read on N other river cards as well, "
-        "once with and once without the river read, into <tag>.<opponent>.rivers.jsonl; the match itself "
+        "once per arm of --river-arms, into <tag>.<opponent>.rivers.jsonl; the match itself "
         "is not changed (compare_rivers.py)",
     )
     ap.add_argument(
@@ -280,6 +293,7 @@ def main() -> None:
                     pf_reads=args.pf_reads,
                     pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
                     relative_reads=args.relative_reads,
+                    river_jam_guard=args.river_jam_guard,
                     base_iterations=street_ints(args.offset_base_iters),
                     resolve_iterations=street_ints(args.offset_resolve_iters),
                     **common,
@@ -300,9 +314,10 @@ def main() -> None:
                 RiverReplays(
                     gto,
                     opp,
-                    lambda streets, tracker=tracker, settings=settings: RiverAgent(
-                        client, tracker, offset_streets=streets, **settings
+                    lambda extra, tracker=tracker, settings=settings, streets=streets: RiverAgent(
+                        client, tracker, **{"offset_streets": streets, **settings, **extra}
                     ),
+                    args.river_arms.split(","),
                 )
                 if args.river_replays
                 else None
