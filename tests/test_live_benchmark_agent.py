@@ -154,3 +154,21 @@ def test_ring_table_without_saves_gives_no_suggestion(tmp_path):
     with pytest.raises(ValueError):
         b._ring(4)
     assert b.ring_agents == {4: None}
+
+
+@pytest.mark.parametrize("guard", [None, 0.9])
+def test_river_jam_guard_reaches_the_heads_up_agent(monkeypatch, guard):
+    seen = {}
+
+    class Agent:
+        def __init__(self, *args, **kwargs):
+            seen.update(kwargs)
+
+        def act(self, obs):
+            return "acted"
+
+    monkeypatch.setattr("apai.live.benchmark_agent.OffsetGtoAgent", Agent)
+    me, him = SimpleNamespace(name="me"), SimpleNamespace(name="him")
+    a = BenchmarkAgent(client=None, river_jam_guard=guard)
+    assert a.act(SimpleNamespace(me=me, players=[me, him], seat=0)) == "acted"
+    assert seen["river_jam_guard"] == guard

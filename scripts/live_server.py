@@ -86,10 +86,10 @@ def main() -> None:
     ap.add_argument(
         "--river-jam-guard",
         type=float,
-        default=0.0,
+        default=0.9,
         metavar="SHARE",
         help="heads-up river: jam on the read's word only with a hand that beats this share of all "
-        "hands, else play GTO (docs/phase12-low-variance-compare.md; not confirmed yet; 0: off)",
+        "hands, else play GTO (docs/phase12-low-variance-compare.md; 0: off)",
     )
     ap.add_argument(
         "--pf-reads-aggr",

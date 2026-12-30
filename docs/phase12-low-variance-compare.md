@@ -295,8 +295,8 @@ is better:
 | maniac | +24.1 ±10.5 | +26.6 ±21.2 | +15.6 ±12.7 |
 | passive | +4.2 ±3.5 | +1.8 ±8.7 | +2.4 ±7.4 |
 
-**Decision: the whole interval (+9.1 to +14.7) lies above 0, so the guard passes. Ruiqi is asked to switch it on in live; until then it stays
-off.** The gain is as large as the estimate from the old hands (+11.2 ±1.7), so picking the limit on those hands did not flatter it.
+**Decision: the whole interval (+9.1 to +14.7) lies above 0, so the guard passes. Ruiqi chose to switch it on in live on 2026-12-30
+(`live_server.py --river-jam-guard` is now 0.9 by default; `0` = before).** The gain is as large as the estimate from the old hands (+11.2 ±1.7), so picking the limit on those hands did not flatter it.
 
 * **By bot, which does not decide:** the guard gains against all six, each interval above 0.
 * **Against plain GTO on the river:** the read with the guard is better than no read (+7.0 ±3.2). Without the guard it was not
