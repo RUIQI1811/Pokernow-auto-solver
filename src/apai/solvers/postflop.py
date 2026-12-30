@@ -107,8 +107,25 @@ class StreetSolve:
         target_exploit_pct: float = 0.5,
         bets: dict[int, list[float]] | None = None,
     ) -> StreetSolve:
-        """``bets``: player -> bet sizes (pot percent) that replace ``shape``'s for that player
-        on this street only (raises and later streets keep ``shape``)."""
+        """:meth:`build`, then :meth:`run`."""
+        out = cls.build(client, board, range_oop, range_ip, pot, stack, shape, bets)
+        out.run(iterations, target_exploit_pct)
+        return out
+
+    @classmethod
+    def build(
+        cls,
+        client: GTOpenClient,
+        board: list[str],
+        range_oop: str,
+        range_ip: str,
+        pot: float,
+        stack: float,
+        shape: TreeShape,
+        bets: dict[int, list[float]] | None = None,
+    ) -> StreetSolve:
+        """The tree, not solved yet, so that locks can go in first. ``bets``: player -> bet sizes (pot percent)
+        that replace ``shape``'s for that player on this street only (raises and later streets keep ``shape``)."""
         street = len(board) - 3
         sizes = [list(shape.sizes), list(shape.sizes)]
         for player, bet in (bets or {}).items():
@@ -126,8 +143,11 @@ class StreetSolve:
             max_raises=shape.max_raises,
         )
         client.build_spot(spot)
-        status = client.solve(max_iterations=iterations, target_exploit_pct=target_exploit_pct)
-        return cls(client, spot, status)
+        return cls(client, spot, {})
+
+    def run(self, iterations: int, target_exploit_pct: float = 0.5) -> None:
+        self.status = self.client.solve(max_iterations=iterations, target_exploit_pct=target_exploit_pct)
+        self._cache.clear()
 
     # ----------------------------------------------------------------- nodes
     def node(self, path: Path) -> dict[str, Any]:

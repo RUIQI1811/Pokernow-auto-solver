@@ -24,11 +24,13 @@ from pathlib import Path
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
 from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, aggr_limits
+from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
 from apai.eval.metrics import summarize
 from apai.eval.river_replay import RiverAgent, RiverReplays, TurnKeeper
+from apai.modeling.trained_read import TrainedRead
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 from apai.solvers.postflop import TREES
@@ -97,8 +99,8 @@ def main() -> None:
         help="the bot opens postflop betting with a random one of these pot fractions instead of "
         "its own size (e.g. 0.08,0.15,0.25,1.5,2)",
     )
-    ap.add_argument("--agent", choices=["gto", "offset"], default="gto")
-    ap.add_argument("--trust", type=float, default=0.5, help="offset: trust in the read (1 = full)")
+    ap.add_argument("--agent", choices=["gto", "offset", "trained"], default="gto")
+    ap.add_argument("--trust", type=float, default=0.5, help="offset, trained: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
     ap.add_argument(
         "--first-read", type=int, default=None, help="offset: early reads every N hands until --refresh"
@@ -305,6 +307,9 @@ def main() -> None:
                     )
                 else:
                     gto = OffsetGtoAgent(client, tracker, offset_streets=streets, **settings)
+            elif args.agent == "trained":
+                tracker = PlayerRead(name, TrainedRead.load())
+                gto = TrainedGtoAgent(client, tracker, trust=args.trust, **common)
             else:
                 gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
