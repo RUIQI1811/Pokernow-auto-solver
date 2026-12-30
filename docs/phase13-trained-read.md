@@ -105,6 +105,8 @@ python scripts/gto_vs_bots.py $C --seed 50 --tag B-s50 --agent trained --trust 0
 # and the same two with --seed 60, tags A-s60 and B-s60
 ```
 
+Ruiqi approved the run on 2026-12-30. It runs on Ruiqi's PC as the tasks `apai-trained-read-s50` and `-s60` (`scripts/pc/run_trained_read.py`), side by side.
+
 * **Score:** `compare_less_luck.py --from-deck 25`, B − A, all twelve matches pooled. `compare_runs.py` is reported next to it.
 * **B may go live if** the mean of B − A is above 0, the lower end of its 95% interval is at least −20 bb/100, and nothing crashed. Then
   Ruiqi is asked. Otherwise live stays as it is.
