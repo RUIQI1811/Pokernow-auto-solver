@@ -150,6 +150,11 @@ Against the bots, live won 37.3 ±15.2 and the trained read 54.2 ±13.9 (luck re
 On by default since 2026-12-31. `live_server.py --trained-read 0` goes back to the counted read. It plays heads-up when the smaller stack starts the hand with 40 to 400 big blinds. All other hands, and tables of three
 or more, keep the counted read, which goes on counting in the background. Both reads of an opponent are saved in the same file, so switching back loses nothing.
 
+Trial on Ruiqi's PC with the live settings (`scripts/try_live.py`, 150 hands at 100, 200, 400 and 500bb): no errors, no fallback. A flop suggestion took
+2.4 to 4.1 seconds on average and 6.0 at most, the turn at most 1.5. At 500bb it went back to the counted read, as intended.
+
+Matches against live from now on: at 100bb the control arm is B of the match above.
+
 ## Limits
 
 * Heads-up only. Tables of three or more keep the counted read.

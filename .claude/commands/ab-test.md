@@ -10,7 +10,7 @@ argument-hint: <要测的改动或参数，例如 "--pf-reads-aggr 0.6,0.7">
 ## 1. 预注册（开跑前）
 
 - 确认对照组 A：通常是实盘参数。`gto_vs_bots.py` 的默认值不是实盘设置，要写全；现成的一组在
-  `docs/phase13-trained-read.md` 的「Match」A 组，用前和 `scripts/live_server.py` 的默认值核对一遍
+  `docs/phase13-trained-read.md` 的「Match」B 组（40 到 400bb；更深或更浅是 A 组），用前和 `scripts/live_server.py` 的默认值核对一遍
   （实盘多一个 `--pure-above 0.8`，对战里一直不加）。同设置、同种子、同机器人的结果已经跑完就复用，省一半时间。
 - 实验组 B = A + 这次的改动，其他参数完全相同。
 - 在对应的 `docs/phase*.md`（没有就新建）写一节「Check (decided before running)」：
