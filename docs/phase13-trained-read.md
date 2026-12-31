@@ -138,7 +138,7 @@ Against the bots, live won 37.3 ±15.2 and the trained read 54.2 ±13.9 (luck re
 **Decision: the rule is met** (mean above 0, lower end +4.3, no crash). Whether it goes live is Ruiqi's choice. Until then it stays off.
 
 * **First 50 hands** (does not decide): +10.3 ±34.3, which says nothing either way.
-* **Big pots are rarer.** It puts 50 big blinds or more into a postflop bet in 338 hands, live in 947. Chips won in those hands: 6,869.5 against 9,273.
+* **Big pots are rarer.** It puts 50 big blinds or more into a postflop bet in 338 hands, live in 947. Chips won in those hands: 6,869 against 9,273.
 * **Speed.** With two matches side by side 5.0 seconds per hand against 3.7. All of the difference is the flop (6.5 against 4.6 seconds per solve). Alone on the
   GPU a flop took 5.0 against 2.6 seconds (80 hands, station).
 * **Health.** No solver errors and no fall back from the read to plain GTO. The simple rule took over in 21 of 30,225 decisions, for live in 19 of 31,378.
