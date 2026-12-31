@@ -42,6 +42,7 @@ class BenchmarkAgent:
     ``trained_read``: heads-up, answer the read trained on hands of people with this trust (see
     :class:`~apai.agents.trained_gto.TrainedGtoAgent`, docs/phase13-trained-read.md) when the smaller stack starts
     the hand inside ``TRAINED_DEPTH``. The counted read goes on in the background for all other hands. None: off.
+    ``trained_ramp``: a new opponent gets plain GTO, and full trust is reached after this many of his hands.
     ``multiway_search``: with three players on the flop, solve the street instead of using the
     multiway rule (docs/phase9-multiway-search.md).
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
@@ -73,6 +74,7 @@ class BenchmarkAgent:
         multiway_search: bool = False,
         river_jam_guard: float | None = None,
         trained_read: float | None = None,
+        trained_ramp: int | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -86,7 +88,7 @@ class BenchmarkAgent:
         self.raise_reads = raise_reads
         self.multiway_search = multiway_search
         self.river_jam_guard = river_jam_guard
-        self.trained_read = trained_read
+        self.trained_read, self.trained_ramp = trained_read, trained_ramp
         self.model = TrainedRead.load() if trained_read else None
         self.trained_reads: dict[str, PlayerRead] = {}
         self.trained_agent: TrainedGtoAgent | None = None
@@ -175,6 +177,7 @@ class BenchmarkAgent:
                 self.client,
                 self.trained(opp),
                 trust=self.trained_read,
+                trust_ramp=self.trained_ramp,
                 pure_above=self.pure_above,
                 flop_tree=TREES[self.tree][0],
                 later_tree=TREES[self.tree][1],
@@ -275,9 +278,10 @@ class BenchmarkAgent:
             return ""
         if self.current is not None and self.current is self.trained_agent:
             read = self.trained(self.opponent)
-            if read.version == 0:
-                return f"对 {self.opponent}：已记 {read.hands} 手，先按一般人的打法针对"
-            return f"对 {self.opponent}：已记 {read.hands} 手，按这些手牌调整后针对"
+            trust = self.trained_agent.trust
+            if trust == 0:
+                return f"对 {self.opponent}：已记 {read.hands} 手，还不了解他，先按 GTO 打"
+            return f"对 {self.opponent}：已记 {read.hands} 手，按他的牌针对（力度 {trust:.0%}）"
         t = self.tracker(self.opponent)
         if t.version == 0:
             nxt = self.first_read or self.refresh

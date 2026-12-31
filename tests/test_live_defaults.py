@@ -4,7 +4,7 @@ import pytest
 
 from apai.live.benchmark_agent import TRAINED_DEPTH, TRUST
 
-# as Ruiqi approved it, last on 2026-12-31 (the trained read)
+# as Ruiqi approved it, last on 2026-12-31 (the trained read, and plain GTO against a new opponent)
 APPROVED = {
     "refresh": 200,
     "first_read": 50,
@@ -20,6 +20,7 @@ APPROVED = {
     "raise_reads": False,
     "river_jam_guard": 0.9,
     "trained_read": 0.75,
+    "trained_ramp": 200,
     "pure_above": 0.8,
     "tree": "default",
     "ring_saves": "ring{n}-100bb",

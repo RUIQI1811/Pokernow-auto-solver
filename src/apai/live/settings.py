@@ -19,7 +19,8 @@ SHARED = (
 def match_settings(live: argparse.Namespace, stack_bb: float) -> dict:
     """Live leaves out one thing in matches: ``pure_above`` only makes the advice steadier to read."""
     if live.trained_read and TRAINED_DEPTH[0] <= stack_bb <= TRAINED_DEPTH[1]:
-        return {"agent": "trained", "trust": live.trained_read, "tree": live.tree}
+        ramp = live.trained_ramp or None
+        return {"agent": "trained", "trust": live.trained_read, "trust_ramp": ramp, "tree": live.tree}
     off = {"first_read", "trust_ramp", "trust_max", "river_jam_guard"}  # 0 means off there, None here
     given = {k: getattr(live, k) for k in SHARED}
     return {

@@ -65,7 +65,7 @@ def parse(monkeypatch):
     return runpy.run_path(str(SCRIPTS / "gto_vs_bots.py"))["parse"]
 
 
-TRAINED = "--agent trained --trust 0.75"
+TRAINED = "--agent trained --trust 0.75 --trust-ramp 200"
 COUNTED = (
     "--agent offset --trust 0.3 --refresh 200 --later-cards 0 --offset-streets flop,turn,river "
     "--offset-base-iters flop=20 --offset-resolve-iters flop=30 --first-read 50 --trust-ramp 200 "
@@ -76,10 +76,10 @@ COUNTED = (
 @pytest.mark.parametrize(
     ("live", "same_as"),
     [
-        ("", TRAINED),  # the two arms of docs/phase13-trained-read.md
+        ("", TRAINED),  # docs/phase13-trained-read.md, "Live switch"
         ("--stack 1000", f"--stack 1000 {COUNTED}"),
         ("--stack 60", f"--stack 60 {COUNTED}"),
-        ("--trust 0.9", "--agent trained --trust 0.9"),  # an arm B: live with one change
+        ("--trust 0.9", "--agent trained --trust 0.9 --trust-ramp 200"),  # an arm B: live with one change
     ],
 )
 def test_agent_live_is_the_control_arm(parse, live, same_as):

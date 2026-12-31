@@ -13,7 +13,7 @@ English and partly in Chinese.
 
 | Players at the table | Play |
 | --- | --- |
-| 2 | Solves every street in real time against [a read trained on hands of people](docs/phase13-trained-read.md): the opponent starts as the average person, and his own hands move the read toward him. Above 400bb or below 40bb it uses the older counted read instead, which starts at hand 50 and gets more trust with more hands (at most 60%). When that one wants a river jam with a hand that beats less than 90% of all hands, it plays GTO |
+| 2 | Solves every street in real time against [a read trained on hands of people](docs/phase13-trained-read.md): a new opponent gets plain GTO for 25 hands, then the play leans on the read more with every hand of his, up to 200 hands. Above 400bb or below 40bb it uses the older counted read instead, which starts at hand 50 and gets more trust with more hands (at most 60%). When that one wants a river jam with a hand that beats less than 90% of all hands, it plays GTO |
 | 3 to 9 | Looks up preflop play in tables solved beforehand. When two players see the flop, it also solves in real time, with the counted read but without the river guard above. Three players on the flop get the [multiway solve](docs/phase9-multiway-search.md), four or more get a simple rule |
 
 All defaults are in `scripts/live_server.py`. Most features can be switched off with a flag.
