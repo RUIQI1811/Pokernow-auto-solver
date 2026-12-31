@@ -24,7 +24,7 @@ def test_status_reads_a_chinese_windows():
         '"PC","\\apai-x-s70","N/A","正在运行","只使用交互方式","2026/12/30 20:10:00","267009"\r\n'
         '"PC","\\Other","N/A","就绪","只使用交互方式","2026/12/30 20:10:00","0"\r\n'
     )
-    assert status.tasks(table) == [("apai-x-s70", "正在运行", "2026/12/30 20:10:00", "267009")]
+    assert status.tasks(table) == [("apai-x-s70", "正在运行", "2026/12/30 20:10:00", "running")]
     listing = '"gto-server.exe","4120","Console","1","900,000 K"\r\n'
     ports = "  TCP    127.0.0.1:5123    0.0.0.0:0    LISTENING    4120\r\n  TCP    0.0.0.0:80    0.0.0.0:0    LISTENING    4\r\n"
     assert status.servers(listing, ports) == {4120: 5123}

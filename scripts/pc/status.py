@@ -16,6 +16,8 @@ import urllib.request
 from pathlib import Path
 
 EXPERIMENTS = Path(r"F:\项目\poker\apai-work\experiments")
+RESULTS = {"0": "ended by itself", "267009": "running", "267014": "stopped by schtasks /end"}
+SHOWN = 8  # the newest tasks and logs, unless a name is given
 TROUBLE = re.compile(r"LOW_RAM|GIVING_UP|FAILED|failures|Traceback|Error|again right after a restart")
 
 
@@ -23,7 +25,7 @@ def tasks(table: str) -> list[tuple[str, str, str, str]]:
     """(name, state, last run, last result) of the apai tasks in ``schtasks /query /fo csv /v``. By column
     number: the headings are in the language of Windows."""
     rows = [r for r in csv.reader(io.StringIO(table)) if len(r) > 6 and r[1].startswith("\\apai-")]
-    return [(r[1].lstrip("\\"), r[3], r[5], r[6]) for r in rows]
+    return [(r[1].lstrip("\\"), r[3], r[5], RESULTS.get(r[6], f"result {r[6]}")) for r in rows]
 
 
 def log_state(text: str) -> str:
@@ -62,16 +64,20 @@ def ask(*cmd: str) -> str:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     what = sys.argv[1].removeprefix("apai-") if len(sys.argv) > 1 else ""
-    for name, state, last, result in tasks(ask("schtasks", "/query", "/fo", "csv", "/v")):
-        if what in name:
-            print(f"task {name}: {state}, last run {last}, result {result}")
+    found = [t for t in tasks(ask("schtasks", "/query", "/fo", "csv", "/v")) if what in t[0]]
+    newest_first = sorted(found, key=lambda t: [int(x) for x in re.findall(r"\d+", t[2])], reverse=True)
+    for name, state, last, result in newest_first[: None if what else SHOWN]:
+        print(f"task {name}: {state}, last run {last}, {result}")
     logs = [p for p in EXPERIMENTS.glob("*/run*.log") if what in p.parent.name or not what]
-    for p in sorted(logs, key=lambda p: p.stat().st_mtime)[-8:]:
+    for p in sorted(logs, key=lambda p: p.stat().st_mtime)[-SHOWN:]:
         newest = max(f.stat().st_mtime for f in p.parent.iterdir())
         print(f"{p.parent.name}/{p.name}: {log_state(p.read_text(encoding='utf-8', errors='replace'))}")
         print(f"    folder last written {dt.datetime.fromtimestamp(newest):%m-%d %H:%M}")
     listing = ask("tasklist", "/fi", "imagename eq gto-server.exe", "/fo", "csv", "/nh")
-    for pid, port in servers(listing, ask("netstat", "-ano", "-p", "tcp")).items():
+    running = servers(listing, ask("netstat", "-ano", "-p", "tcp"))
+    if not running:
+        print("no gto-server is running, live's included")
+    for pid, port in running.items():
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as r:
                 print(f"gto-server PID {pid}: {gpu_state(json.loads(r.read()))}")
