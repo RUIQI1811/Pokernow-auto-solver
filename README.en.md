@@ -112,7 +112,7 @@ uv run python scripts/gto_vs_bots.py --opponents tag_v3 --decks 20 --tag try
 
 There are three generations of bots. Names without a suffix, such as `tag`, hardly ever fold and no longer count for decisions. The `_v2`
 bots fold to bets. The `_v3` bots are fitted to public hands that people played in 2009, and matches are now judged on them. For tables of three
-or more, use `scripts/ring_vs_bots.py`. The procedure for a formal A/B match is in [`/ab-test`](.claude/commands/ab-test.md) (in Chinese).
+or more, use `scripts/ring_vs_bots.py`. A formal A/B match starts with its plan in `src/apai/eval/plans.py`.
 
 ## Verification
 

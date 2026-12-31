@@ -105,8 +105,8 @@ uv run python scripts/gto_vs_bots.py --opponents tag_v3 --decks 20 --tag try
 ```
 
 机器人有三代。`tag` 这类不带后缀的几乎不弃牌，已经不用来做判断。`_v2` 会对下注弃牌。`_v3` 照 2009 年公开的
-真人手牌拟合，现在的对战以它为准。多人桌对战用 `scripts/ring_vs_bots.py`，正式的 A/B 对战流程见
-[`/ab-test`](.claude/commands/ab-test.md)。
+真人手牌拟合，现在的对战以它为准。多人桌对战用 `scripts/ring_vs_bots.py`，正式的 A/B 对战先把
+计划写进 `src/apai/eval/plans.py`。
 
 ## 验证
 

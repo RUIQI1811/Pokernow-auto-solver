@@ -12,6 +12,7 @@ players only know heads-up play.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from functools import lru_cache
@@ -35,6 +36,11 @@ def human_styles() -> dict[str, dict]:
     if not STYLES_FILE.exists():
         return {}
     return json.loads(STYLES_FILE.read_text(encoding="utf-8"))
+
+
+def styles_id() -> str:
+    """Changes when the bots' numbers do: matches against other numbers do not pair up."""
+    return hashlib.sha256(json.dumps(human_styles(), sort_keys=True).encode()).hexdigest()[:12]
 
 
 def cell_key(d: Decision) -> str:

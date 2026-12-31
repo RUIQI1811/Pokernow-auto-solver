@@ -152,6 +152,8 @@ def test_script_reports_both_scores(tmp_path, capsys):
         "B-A",
         "--opponents",
         "tag_v3",
+        "--from-deck",
+        0,
         "--workers",
         2,
         capsys=capsys,
@@ -160,6 +162,7 @@ def test_script_reports_both_scores(tmp_path, capsys):
     assert report["decks"] == 4
     pooled = report["pairs"]["B-A"]["pooled"]
     assert set(pooled) == {"won", "less_luck"}
+    assert report["decisions"]["B-A"]["rule"].startswith("mean > 0")
     assert pooled["less_luck"]["ci95"] < pooled["won"]["ci95"]
 
 

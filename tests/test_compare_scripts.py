@@ -35,7 +35,7 @@ def heads_up_run(folder, tag, win, hands=20, cards="AsAd", **settings):
     ]
     text = "\n".join(json.dumps(r) for r in rows)
     (folder / f"{tag}.nit.hands.jsonl").write_text(text, encoding="utf-8")
-    report = {"settings": {"seed": 0, "stack": 200, "hand_seeds": True, **settings}}
+    report = {"settings": {"seed": 0, "stack": 200, "hand_seeds": True, "human_v3": "x", **settings}}
     (folder / f"{tag}.json").write_text(json.dumps(report), encoding="utf-8")
     return f"s0={folder / tag}"
 
@@ -48,17 +48,30 @@ def heads_up_run(folder, tag, win, hands=20, cards="AsAd", **settings):
         ({"cards": "2c2d"}, [], "different cards"),
         ({"stack": 400}, [], "stack 200 vs 400"),
         ({"hand_seeds": False}, [], "hand_seeds True vs False"),
+        ({"human_v3": "new numbers"}, [], "human_v3"),
         ({"hands": 14}, [], "A has 20, B has 14"),
         ({"hands": 14}, ["--allow-partial"], None),
     ],
 )
 def test_compare_runs(tmp_path, capsys, b, extra, says):
     arms = ["--a", heads_up_run(tmp_path, "A", 1), "--b", heads_up_run(tmp_path, "B", 3, **b)]
-    out = run("compare_runs.py", *arms, "--opponents", "nit", "--bootstrap", 50, *extra, capsys=capsys)
+    out = run(
+        "compare_runs.py",
+        *arms,
+        "--opponents",
+        "nit",
+        "--from-deck",
+        0,
+        "--bootstrap",
+        50,
+        *extra,
+        capsys=capsys,
+    )
     if says:
         assert out.startswith("stopped") and says in out
     else:
         assert json.loads(out)["pooled"]["mean"] == 100.0  # 2 chips a hand = 1bb
+        assert ("early" in str(json.loads(out)["decision"])) == ("--allow-partial" in extra)
 
 
 def ring_run(folder, tag, win, decks=10, bots=("tag", "lag"), lineups=("mixed",), **settings):

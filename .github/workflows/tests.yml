@@ -4,6 +4,20 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  base:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      LIVE: claude/project-thread-98ey6t
+      BASE: ${{ github.base_ref }}
+      HEAD: ${{ github.head_ref }}
+    steps:
+      - run: |
+          if [ "$BASE" != "$LIVE" ] && [ "$BASE/$HEAD" != "main/$LIVE" ]; then
+            echo "::error::Set the base to $LIVE, the live branch. main only takes a pull request from $LIVE."
+            exit 1
+          fi
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15

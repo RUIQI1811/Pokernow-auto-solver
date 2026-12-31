@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 # what both arms of a pair share; everything else may be the change under test
-SHARED_SETTINGS = ("seed", "stack", "hand_seeds", "no_hand_seeds")
+SHARED_SETTINGS = ("seed", "stack", "hand_seeds", "no_hand_seeds", "human_v3")
 
 
 class NotAPair(ValueError):
