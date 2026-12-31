@@ -92,7 +92,7 @@ Look here before you try a new idea, and do not repeat a failed one unchanged. E
 | --- | --- |
 | Live | [Offset GTO](docs/phase5-offset-gto.md), [earlier reads](docs/phase6-early-read.md), [trust that grows with hands](docs/phase6-trust-max.md), [preflop ranges from reads, with a limit for maniacs](docs/phase6-preflop-range.md), [tables of 3 or more, with reads](docs/phase7-six-max.md), [solving three-way pots](docs/phase9-multiway-search.md), [river jam guard](docs/phase12-low-variance-compare.md) |
 | Live settings kept for deep stacks | [200bb](docs/phase6-deep-200bb.md), [300 and 500bb](docs/phase6-deep-300-500bb.md) |
-| No result yet, off by default | [A read trained on hands of people](docs/phase13-trained-read.md) |
+| Passed its match, not live yet, off by default | [A read trained on hands of people](docs/phase13-trained-read.md) |
 | Failed, not adopted | [Confidence-interval locks](docs/phase6-ci-locks.md), [reads per bet size](docs/phase6-size-reads.md), [a tree with PokerNow's button sizes](docs/phase6-pokernow-tree.md), [a tree with three bet sizes](docs/phase6-multi-size-tree.md), [relative reads](docs/phase6-relative-reads.md), [solving with the real bet size, a fold curve, and separate reads for raises](docs/phase8-dynamic-size.md), [no read at all on the river](docs/phase12-low-variance-compare.md) |
 
 Background and tools: [technology choices](docs/phase1-tech-selection.md), [GTO baseline](docs/phase3-gto-baseline.md),

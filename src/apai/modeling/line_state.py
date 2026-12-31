@@ -97,6 +97,8 @@ class LineState:
 
     def deal(self, board: tuple[str, ...]) -> LineState:
         """The state on the next street."""
+        if len(board) != self.street + 3:
+            raise ValueError(f"no {STREETS[self.street + 1].value} with a board of {len(board)} cards")
         s = copy(self)
         s.board, s.street = tuple(board), len(board) - 2
         s.start, s.bet_by = list(self.paid), [*self.bet_by, [0, 0]]

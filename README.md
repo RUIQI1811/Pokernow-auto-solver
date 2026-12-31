@@ -86,7 +86,7 @@ Windows 上编译和 CUDA 的注意事项见 [GTO 基线](docs/phase3-gto-baseli
 | --- | --- |
 | 实盘在用 | [偏移 GTO](docs/phase5-offset-gto.md)、[早点开始读牌](docs/phase6-early-read.md)、[信任度随手数上升](docs/phase6-trust-max.md)、[翻前范围读数和疯子限制](docs/phase6-preflop-range.md)、[多人桌和读牌](docs/phase7-six-max.md)、[三人底池求解](docs/phase9-multiway-search.md)、[河牌全下保护](docs/phase12-low-variance-compare.md) |
 | 深筹码下保留实盘设置 | [200bb](docs/phase6-deep-200bb.md)、[300 和 500bb](docs/phase6-deep-300-500bb.md) |
-| 还没有结论，默认关闭 | [从真人手牌训练的读牌](docs/phase13-trained-read.md) |
+| 通过了对战，还没用到实盘，默认关闭 | [从真人手牌训练的读牌](docs/phase13-trained-read.md) |
 | 没通过，未采用 | [置信区间锁定](docs/phase6-ci-locks.md)、[按尺度分开读牌](docs/phase6-size-reads.md)、[PokerNow 按钮尺度树](docs/phase6-pokernow-tree.md)、[三档下注树](docs/phase6-multi-size-tree.md)、[相对读数](docs/phase6-relative-reads.md)、[按真实尺度重算、弃牌曲线、加注单独读](docs/phase8-dynamic-size.md)、[河牌完全不用读数](docs/phase12-low-variance-compare.md) |
 
 背景和工具：[技术选型](docs/phase1-tech-selection.md)、[GTO 基线](docs/phase3-gto-baseline.md)、

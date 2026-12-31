@@ -117,6 +117,39 @@ Ruiqi approved the run on 2026-12-30. It runs on Ruiqi's PC as the tasks `apai-t
 win here says the read works on opponents like these. It does not show the same gain against people of today. The people it was
 checked on above were never part of the training, but they are of the same time and sites.
 
+## Result (2026-12-31)
+
+12,000 hands per arm on Ruiqi's PC, both seeds finished without a crash or a retry. bb/100, trained minus live, from the 50th hand on (5,700 decks), 95% intervals:
+
+| | luck removed (decides) | chips won |
+| --- | --- | --- |
+| **all** | **+16.9 ±12.6** | +31.5 ±28.7 |
+| seed 50 | +8.5 ±17.3 | +39.8 ±40.4 |
+| seed 60 | +25.3 ±18.3 | +23.2 ±40.8 |
+| nit | +19.1 ±23.4 | +7.8 ±48.8 |
+| tag | +33.9 ±24.8 | +24.7 ±64.3 |
+| lag | +15.1 ±34.0 | −2.7 ±70.0 |
+| station | −7.3 ±34.1 | −4.0 ±82.4 |
+| maniac | +1.9 ±38.7 | +82.3 ±87.3 |
+| passive | +38.8 ±27.6 | +80.6 ±62.1 |
+
+Against the bots, live won 37.3 ±15.2 and the trained read 54.2 ±13.9 (luck removed).
+
+**Decision: the rule is met** (mean above 0, lower end +4.3, no crash). Whether it goes live is Ruiqi's choice. Until then it stays off.
+
+* **First 50 hands** (does not decide): +10.3 ±34.3, which says nothing either way.
+* **Big pots are rarer.** It puts 50 big blinds or more into a postflop bet in 338 hands, live in 947. Chips won in those hands: 6,869.5 against 9,273.
+* **Speed.** With two matches side by side 5.0 seconds per hand against 3.7. All of the difference is the flop (6.5 against 4.6 seconds per solve). Alone on the
+  GPU a flop took 5.0 against 2.6 seconds (80 hands, station).
+* **Health.** No solver errors and no fall back from the read to plain GTO. The simple rule took over in 21 of 30,225 decisions, for live in 19 of 31,378.
+* **Deep stacks.** The match was played at 100bb. On the 135 unseen people the read foretells as much better than live's at 120 to 400bb (log loss
+  +0.043 ±0.005, 42,315 decisions) as at 80 to 120bb (+0.046 ±0.005). That is about the prediction, not about chips.
+
+## Live switch
+
+`live_server.py --trained-read 0.75`, off by default. It plays heads-up when the smaller stack starts the hand with 40 to 400 big blinds. All other hands, and tables of three
+or more, keep the counted read, which goes on counting in the background. Both reads of an opponent are saved in the same file, so switching back loses nothing.
+
 ## Limits
 
 * Heads-up only. Tables of three or more keep the counted read.
