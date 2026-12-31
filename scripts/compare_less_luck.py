@@ -24,6 +24,8 @@ from pathlib import Path
 
 from apai.eval.plans import PLANS, V3, Rule, verdict
 
+STYLES = ",".join(V3)
+
 
 def load(path: Path) -> dict[int, dict]:
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -65,7 +67,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arm", nargs="+", action="append", required=True, help="NAME seed=dir/tag ...")
     ap.add_argument("--pairs", required=True, help="B-A,... by arm name")
-    ap.add_argument("--opponents", default=",".join(V3))
+    ap.add_argument("--opponents", default=STYLES)
     ap.add_argument("--plan", choices=PLANS, default=None, help="take the adoption rule from this plan")
     ap.add_argument("--from-deck", type=int, default=25, help="reads start at hand 50")
     ap.add_argument("--to-deck", type=int, default=None, help="stop before this deck (a quick look)")
