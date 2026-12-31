@@ -153,7 +153,11 @@ or more, keep the counted read, which goes on counting in the background. Both r
 Trial on Ruiqi's PC with the live settings (`scripts/try_live.py`, 150 hands at 100, 200, 400 and 500bb): no errors, no fallback. A flop suggestion took
 2.4 to 4.1 seconds on average and 6.0 at most, the turn at most 1.5. At 500bb it went back to the counted read, as intended.
 
-Matches against live from now on: at 100bb the control arm is B of the match above.
+**A new opponent gets plain GTO (Ruiqi, 2026-12-31).** Ruiqi does not want the play against an unknown player to come from the people the read was trained on. So
+live plays plain GTO for the first 25 hands, and the trust then climbs evenly from 9% to the full 75% at 200 hands (`--trained-ramp 200`; 0 is the version that
+played the match, with full trust from the first hand). This ramp has not played a match. It cannot be far from what was measured: at trust 0 it is GTO, at 200 hands it is arm B.
+
+Matches against live from now on: at 100bb the control arm is B of the match above plus `--trust-ramp 200`.
 
 ## Limits
 

@@ -104,18 +104,30 @@ def _watch(agent, hands):
 def test_trained_read_is_saved_with_the_hands_still_waiting(tmp_path):
     path = tmp_path / "reads.json"
     a = _agent(path, trained_read=0.75)
-    assert "按一般人的打法" in (_watch(a, 0) or a.status())
+    assert _watch(a, 0) is None
     _watch(a, 7)  # fewer than one update
     b = _agent(path, trained_read=0.75)
     assert b.trained("b").hands == 7 and abs(b.trained("b").z).max() > 0
     assert b.tracker("b").hands == 7  # the counted read goes on in the background
     _watch(b, 18)
-    assert b.trained("b").version == 1 and "按这些手牌调整" in b.status()
+    assert b.trained("b").version == 1 and "按他的牌针对" in b.status()
 
     c = _agent(path)  # switched off: nothing of it is used, and nothing is lost
     c.observe(_hand(0))
     saved = json.loads(path.read_text(encoding="utf-8"))["b"]
     assert not c.trained_reads and saved["hands"] == 26 and saved["trained"]["hands"] == 25
+
+
+def test_a_new_opponent_gets_plain_gto_until_his_own_hands_are_read(tmp_path):
+    path = tmp_path / "reads.json"
+    a = _agent(path, trained_read=0.75, trained_ramp=100)
+    _watch(a, 24)
+    assert a.trained_agent.trust == 0 and "先按 GTO 打" in a.status()
+    _watch(a, 1)
+    assert a.trained_agent.trust == pytest.approx(0.75 / 4) and "力度 19%" in a.status()
+    b = _agent(path, trained_read=0.75, trained_ramp=100)
+    _watch(b, 0)
+    assert b.trained_agent.trust == a.trained_agent.trust
 
 
 def test_a_hand_the_trained_read_cannot_take_is_skipped(tmp_path):

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.agents.offset_gto import ramped_trust
 from apai.core.types import ActionKind, HandHistory, Observation, Street
 from apai.eval.card_tables import CARD_INDEX, CARDS, COMBOS, HAS_CARD, combo
 from apai.modeling.line_state import ALL_IN, FIRST_SIZE, FOLD, PASSIVE, SIZE_EDGES, STREETS, LineState
@@ -41,6 +42,7 @@ class PlayerRead:
     def __init__(self, opponent: str, model: TrainedRead) -> None:
         self.opponent, self.model = opponent, model
         self.hands = self.version = 0  # version: updates so far
+        self.read_hands = 0  # hands that are in the read
         self.belief = Belief.start(model.dim)
         self._new: list[Seen] = []
 
@@ -59,6 +61,7 @@ class PlayerRead:
             self.belief = self.model.fit(self._new, self.belief)
             self._new = []
             self.version += 1
+            self.read_hands = self.hands
 
     def summary(self) -> list[float]:
         return self.z.round(3).tolist()
@@ -69,6 +72,7 @@ class PlayerRead:
         return {
             "hands": self.hands,
             "version": self.version,
+            "read_hands": self.hands,
             "z": b.z.tolist(),
             "precision": b.precision.tolist(),
             "model": self.model.name,
@@ -76,8 +80,11 @@ class PlayerRead:
 
     def restore(self, state: dict) -> None:
         self.hands, self.version = state["hands"], state["version"]
+        self.read_hands = state.get("read_hands", self.hands)
         if state["model"] == self.model.name:  # another model's vector means nothing here
             self.belief = Belief(np.array(state["z"]), np.array(state["precision"]))
+        else:
+            self.read_hands = 0
 
 
 def line_of(obs: Observation) -> tuple[LineState, list[tuple[LineState, int]]]:
@@ -154,11 +161,25 @@ def blend(solver: str, read: np.ndarray, trust: float, board: Sequence[str]) -> 
 
 
 class TrainedGtoAgent(HeadsUpGtoAgent):
-    """``trust``: how far the read is believed, 0 (plain GTO) to 1."""
+    """``trust``: how far the read is believed, 0 (plain GTO) to 1.
+    ``trust_ramp``: a player we have not seen yet gets plain GTO, and the trust climbs evenly to ``trust`` until this
+    many of his hands are in the read. None: ``trust`` from the first hand, on the average person."""
 
-    def __init__(self, client, read: PlayerRead, trust: float = 0.75, name="trained", **kwargs):
+    def __init__(
+        self,
+        client,
+        read: PlayerRead,
+        trust: float = 0.75,
+        trust_ramp: int | None = None,
+        name="trained",
+        **kwargs,
+    ):
         super().__init__(client, name=name, **kwargs)
-        self.read, self.trust = read, trust
+        self.read, self.full_trust, self.trust_ramp = read, trust, trust_ramp
+
+    @property
+    def trust(self) -> float:
+        return ramped_trust(self.full_trust, self.read.read_hands, self.trust_ramp)
 
     def _start_street(self, obs: Observation) -> bool:
         if self.trust <= 0 or obs.street is Street.PREFLOP:
