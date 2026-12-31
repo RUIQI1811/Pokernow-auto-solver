@@ -15,10 +15,10 @@ def test_the_plans_do_not_decide_twice_on_the_same_decks():
 
 
 def test_used_seeds_are_found():
+    old = {"old": Plan("?", (50, 60))}
     assert "seed 32 was used by an older match" in check_plans({"new": Plan("?", (32, 70))})[0]
-    again = PLANS | {"new": Plan("?", (55,))}
-    assert "seed 55 was used by trained-read; free seeds: 70, 80" in check_plans(again)[0]
-    assert not check_plans(PLANS | {"new": Plan("?", (50, 60), same_decks_as="trained-read")})
+    assert "seed 55 was used by old; free seeds: 70, 80" in check_plans(old | {"new": Plan("?", (55,))})[0]
+    assert not check_plans(old | {"new": Plan("?", (50, 60), same_decks_as="old")})
 
 
 @pytest.mark.parametrize(
