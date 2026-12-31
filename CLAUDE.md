@@ -83,7 +83,8 @@ uv run pytest            # 推送前跑这一条：含 ruff 和下面的规则�
   12 月 24 日之前的结论大多来自旧版，引用时要注明。
 - `gto_vs_bots.py` 不写 `--opponents` 时用的还是旧版，`ring_vs_bots.py` 不写 `--lineups` 时用 `_v2`：都要写明。
 - 实盘对照组要写全参数：`gto_vs_bots.py` 的默认值不是实盘设置（例如河牌保护默认关闭）。
-  现成的一组在 `docs/phase13-trained-read.md` 的「Match」A 组。
+  单挑 40 到 400bb 的现成一组是 `docs/phase13-trained-read.md` 的「Match」B 组（2026-12-31 起实盘用它）；
+  更深或更浅的筹码是 A 组。
 - 验证一个从旧牌里发现的线索要用新牌。`--seed N` 会用掉 N 到 N+5（每个对手一个）。单挑用过的有 0、10、20、30、
   40、43、50、60，新实验从 70 开始，用掉后改这一行。
 - `human_v3.json` 的数字变了，之前对 `_v3` 的对战就不能再拿来配对。

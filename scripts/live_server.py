@@ -23,7 +23,8 @@ from apai.solvers.gtopen import GTOpenServer
 from apai.solvers.postflop import TREES
 
 
-def main() -> None:
+def parser() -> argparse.ArgumentParser:
+    """The live settings; scripts/try_live.py plays with the same ones."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--flop-library", type=Path, default=None)
@@ -92,6 +93,14 @@ def main() -> None:
         "hands, else play GTO (docs/phase12-low-variance-compare.md; 0: off)",
     )
     ap.add_argument(
+        "--trained-read",
+        type=float,
+        default=0.75,
+        metavar="TRUST",
+        help="heads-up at 40 to 400 big blinds: answer the read trained on hands of people, with this trust "
+        "(docs/phase13-trained-read.md; 0: the counted read, as before)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -124,35 +133,41 @@ def main() -> None:
         "--no-multiway-search: the simple rule; four or more always get the rule)",
     )
     ap.add_argument("--log", type=Path, default=Path("live_server.log"))
-    args = ap.parse_args()
+    return ap
+
+
+def live_agent(client, args: argparse.Namespace) -> BenchmarkAgent:
+    return BenchmarkAgent(
+        client,
+        FlopLibrary(args.flop_library) if args.flop_library else None,
+        args.refresh,
+        reads_file=args.reads,
+        first_read=args.first_read or None,
+        trust_ramp=args.trust_ramp or None,
+        pure_above=args.pure_above or None,
+        tree=args.tree,
+        trust_max=args.trust_max or None,
+        trust_max_hands=args.trust_max_hands,
+        by_size=args.size_buckets,
+        size_prior=args.size_prior,
+        pf_reads=args.pf_reads,
+        pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
+        exact_size=args.exact_size,
+        fold_curve=args.fold_curve,
+        raise_reads=args.raise_reads,
+        multiway_search=args.multiway_search,
+        river_jam_guard=args.river_jam_guard or None,
+        trained_read=args.trained_read or None,
+        ring_saves=None if args.ring_saves == "off" else args.ring_saves,
+    )
+
+
+def main() -> None:
+    args = parser().parse_args()
     logging.basicConfig(filename=args.log, level=logging.INFO, format="%(asctime)s %(message)s")
 
-    lib = FlopLibrary(args.flop_library) if args.flop_library else None
     with GTOpenServer() as client:
-        service = SuggestService(
-            BenchmarkAgent(
-                client,
-                lib,
-                args.refresh,
-                reads_file=args.reads,
-                first_read=args.first_read or None,
-                trust_ramp=args.trust_ramp or None,
-                pure_above=args.pure_above or None,
-                tree=args.tree,
-                trust_max=args.trust_max or None,
-                trust_max_hands=args.trust_max_hands,
-                by_size=args.size_buckets,
-                size_prior=args.size_prior,
-                pf_reads=args.pf_reads,
-                pf_reads_aggr=aggr_limits(args.pf_reads_aggr),
-                exact_size=args.exact_size,
-                fold_curve=args.fold_curve,
-                raise_reads=args.raise_reads,
-                multiway_search=args.multiway_search,
-                river_jam_guard=args.river_jam_guard or None,
-                ring_saves=None if args.ring_saves == "off" else args.ring_saves,
-            )
-        )
+        service = SuggestService(live_agent(client, args))
         httpd = serve(service, args.port)
         print(f"建议服务已启动（127.0.0.1:{args.port}）。在 Chrome 里打开牌桌即可，Ctrl+C 退出。", flush=True)
         try:
