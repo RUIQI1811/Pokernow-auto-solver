@@ -13,7 +13,7 @@ English and partly in Chinese.
 
 | Players at the table | Play |
 | --- | --- |
-| 2 | Solves every street in real time against [a read trained on hands of people](docs/phase13-trained-read.md): the opponent starts as the average person, and his own hands move the read toward him. Above 400bb or below 40bb it uses the older counted read instead, which starts at hand 50 and gets more trust with more hands (at most 60%). When that one wants a river jam with a hand that beats less than 90% of all hands, it plays GTO |
+| 2 | Solves every street in real time against [a read trained on hands of people](docs/phase13-trained-read.md): a new opponent gets plain GTO for 25 hands, then the play leans on the read more with every hand of his, up to 200 hands. Above 400bb or below 40bb it uses the older counted read instead, which starts at hand 50 and gets more trust with more hands (at most 60%). When that one wants a river jam with a hand that beats less than 90% of all hands, it plays GTO |
 | 3 to 9 | Looks up preflop play in tables solved beforehand. When two players see the flop, it also solves in real time, with the counted read but without the river guard above. Three players on the flop get the [multiway solve](docs/phase9-multiway-search.md), four or more get a simple rule |
 
 All defaults are in `scripts/live_server.py`. Most features can be switched off with a flag.
@@ -78,7 +78,7 @@ Reads are saved per opponent name in `live_reads.json` and picked up again next 
 | Core data structures | `src/apai/core/` | `Observation` / `Action` / `ActionRecord` / `HandHistory` |
 | Simulator | `src/apai/env/` | No-limit hold'em for 2 to 9 players on PokerKit, with reproducible deals from a fixed seed |
 | Agents | `src/apai/agents/` | Heads-up: plain GTO `gto_hu.py`, the trained read `trained_gto.py` (live), the counted read `offset_gto.py` (live, deep stacks). Three or more players: `ring_gto.py` |
-| Opponent bots | `src/apai/agents/` | Rule bots `rule_based.py`, the `_v3` bots fitted to people `human_like.py`, a third-party Pluribus re-implementation `sharingan.py` |
+| Opponent bots | `src/apai/agents/` | Rule bots `rule_based.py`, the `_v3` bots fitted to people `human_like.py`, bots with odd or changing habits `odd.py`, a third-party Pluribus re-implementation `sharingan.py` |
 | Solving | `src/apai/solvers/` | GTOpen client, flop library, locks on the opponent's strategy, preflop ranges from reads, multiway pots `multiway.py` |
 | Opponent modeling | `src/apai/features/`, `src/apai/modeling/` | Statistics by position and street, Bayesian profiles, detection of style changes, a read trained on hands of people |
 | Evaluation | `src/apai/eval/` | Duplicate dealing with seat rotation, bb/100 with 95% confidence intervals, pairing checks, scoring with most of the luck removed `luck.py` |
@@ -93,6 +93,7 @@ Look here before you try a new idea, and do not repeat a failed one unchanged. E
 | --- | --- |
 | Live | [Offset GTO](docs/phase5-offset-gto.md), [earlier reads](docs/phase6-early-read.md), [trust that grows with hands](docs/phase6-trust-max.md), [preflop ranges from reads, with a limit for maniacs](docs/phase6-preflop-range.md), [tables of 3 or more, with reads](docs/phase7-six-max.md), [solving three-way pots](docs/phase9-multiway-search.md), [river jam guard](docs/phase12-low-variance-compare.md), [a read trained on hands of people](docs/phase13-trained-read.md) |
 | Live settings kept for deep stacks | [200bb](docs/phase6-deep-200bb.md), [300 and 500bb](docs/phase6-deep-300-500bb.md) |
+| Built, no match yet | [A read that starts at GTO and has to earn its trust from his own hands](docs/phase14-gto-start.md) (`--read-start gto`, off by default) |
 | Failed, not adopted | [Confidence-interval locks](docs/phase6-ci-locks.md), [reads per bet size](docs/phase6-size-reads.md), [a tree with PokerNow's button sizes](docs/phase6-pokernow-tree.md), [a tree with three bet sizes](docs/phase6-multi-size-tree.md), [relative reads](docs/phase6-relative-reads.md), [solving with the real bet size, a fold curve, and separate reads for raises](docs/phase8-dynamic-size.md), [no read at all on the river](docs/phase12-low-variance-compare.md) |
 
 Background and tools: [technology choices](docs/phase1-tech-selection.md), [GTO baseline](docs/phase3-gto-baseline.md),

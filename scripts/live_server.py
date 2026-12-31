@@ -101,6 +101,26 @@ def parser() -> argparse.ArgumentParser:
         "(docs/phase13-trained-read.md; 0: the counted read, as before)",
     )
     ap.add_argument(
+        "--trained-ramp",
+        type=int,
+        default=200,
+        help="--trained-read: plain GTO against a new opponent, the full trust after this many of his hands "
+        "(0: the full trust at once, on the average person)",
+    )
+    ap.add_argument(
+        "--read-start",
+        choices=["people", "gto"],
+        default="people",
+        help="--trained-read: what a new opponent is taken for: the average person (with --trained-ramp), or GTO, with "
+        "trust only as far as his own hands show that he does not play it (docs/phase14-gto-start.md)",
+    )
+    ap.add_argument(
+        "--read-half-life",
+        type=int,
+        default=0,
+        help="--read-start gto: a hand counts half after this many more hands (0: all count the same)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -158,6 +178,9 @@ def live_agent(client, args: argparse.Namespace) -> BenchmarkAgent:
         multiway_search=args.multiway_search,
         river_jam_guard=args.river_jam_guard or None,
         trained_read=args.trained_read or None,
+        trained_ramp=args.trained_ramp or None,
+        read_start=args.read_start,
+        read_half_life=args.read_half_life or None,
         ring_saves=None if args.ring_saves == "off" else args.ring_saves,
     )
 

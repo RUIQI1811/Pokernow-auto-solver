@@ -11,7 +11,7 @@
 
 | 桌上人数 | 打法 |
 | --- | --- |
-| 2 人 | 每条街实时求解，按[从真人手牌训练的读牌](docs/phase13-trained-read.md)针对对手：第一手先当他是一般人，之后按他自己的牌调整。筹码超过 400bb 或不到 40bb 时用按次数统计的旧读数：第 50 手开始用，打得越多信得越多（上限 60%），河牌读数想全下、而手牌打不过 90% 的牌时改按 GTO 打 |
+| 2 人 | 每条街实时求解，按[从真人手牌训练的读牌](docs/phase13-trained-read.md)针对对手：新对手前 25 手按纯 GTO 打，之后随着看过他的牌越多、针对得越多，200 手到顶。筹码超过 400bb 或不到 40bb 时用按次数统计的旧读数：第 50 手开始用，打得越多信得越多（上限 60%），河牌读数想全下、而手牌打不过 90% 的牌时改按 GTO 打 |
 | 3–9 人 | 翻前查事先解好的表。两人看翻牌时同样实时求解，用按次数统计的读数，但没有上面的河牌保护。三人看翻牌用[多人底池求解](docs/phase9-multiway-search.md)，四人以上用简单规则 |
 
 默认参数都在 `scripts/live_server.py`，大多数打法能用参数单独关掉。
@@ -72,7 +72,7 @@ Windows 上编译和 CUDA 的注意事项见 [GTO 基线](docs/phase3-gto-baseli
 | 核心数据结构 | `src/apai/core/` | `Observation` / `Action` / `ActionRecord` / `HandHistory` |
 | 模拟环境 | `src/apai/env/` | 2–9 人 NLHE，基于 PokerKit；固定种子可复现发牌 |
 | 智能体 | `src/apai/agents/` | 单挑：纯 GTO `gto_hu.py`、训练出来的读牌 `trained_gto.py`（实盘）、按次数统计的读数 `offset_gto.py`（实盘，深筹码）；多人桌 `ring_gto.py` |
-| 对手机器人 | `src/apai/agents/` | 规则机器人 `rule_based.py`、照真人手牌做的 `_v3` `human_like.py`、仿写的 Pluribus `sharingan.py` |
+| 对手机器人 | `src/apai/agents/` | 规则机器人 `rule_based.py`、照真人手牌做的 `_v3` `human_like.py`、打法古怪或中途变招的 `odd.py`、仿写的 Pluribus `sharingan.py` |
 | 求解 | `src/apai/solvers/` | GTOpen 客户端、翻牌库、锁定对手策略、翻前范围读数、多人底池 `multiway.py` |
 | 对手建模 | `src/apai/features/`、`src/apai/modeling/` | 按位置和街拆细的统计、贝叶斯画像、风格变化检测、从真人手牌训练的读牌 |
 | 评估 | `src/apai/eval/` | 座位轮转的双重发牌、BB/100、95% 置信区间；配对检查；去掉大部分运气的打分 `luck.py` |
@@ -87,6 +87,7 @@ Windows 上编译和 CUDA 的注意事项见 [GTO 基线](docs/phase3-gto-baseli
 | --- | --- |
 | 实盘在用 | [偏移 GTO](docs/phase5-offset-gto.md)、[早点开始读牌](docs/phase6-early-read.md)、[信任度随手数上升](docs/phase6-trust-max.md)、[翻前范围读数和疯子限制](docs/phase6-preflop-range.md)、[多人桌和读牌](docs/phase7-six-max.md)、[三人底池求解](docs/phase9-multiway-search.md)、[河牌全下保护](docs/phase12-low-variance-compare.md)、[从真人手牌训练的读牌](docs/phase13-trained-read.md) |
 | 深筹码下保留实盘设置 | [200bb](docs/phase6-deep-200bb.md)、[300 和 500bb](docs/phase6-deep-300-500bb.md) |
+| 做好了，还没对战 | [从 GTO 起步、信任要靠他自己的牌挣的读牌](docs/phase14-gto-start.md)（`--read-start gto`，默认关闭） |
 | 没通过，未采用 | [置信区间锁定](docs/phase6-ci-locks.md)、[按尺度分开读牌](docs/phase6-size-reads.md)、[PokerNow 按钮尺度树](docs/phase6-pokernow-tree.md)、[三档下注树](docs/phase6-multi-size-tree.md)、[相对读数](docs/phase6-relative-reads.md)、[按真实尺度重算、弃牌曲线、加注单独读](docs/phase8-dynamic-size.md)、[河牌完全不用读数](docs/phase12-low-variance-compare.md) |
 
 背景和工具：[技术选型](docs/phase1-tech-selection.md)、[GTO 基线](docs/phase3-gto-baseline.md)、
