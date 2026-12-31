@@ -76,6 +76,26 @@ read worse at hands 25 to 200 than after 9 minutes (7 passes). The shipped file 
 Every new − live interval contains 0. Against the GTO player it does what was asked: it plays plain GTO. Against ordinary bots no gain is visible, against `maniac_v3` and `passive_v3`
 it was behind (−19 ±34, −13 ±23). About 30 rivers per opponent cannot settle this; the match can.
 
+## Starting from VPIP and PFR
+
+Ruiqi, 2026-12-31: "我在跟一个对手打之前 可以看到对手的VPIP和PFR". The two numbers come from his own hands, so they may move the read away from GTO before the first hand.
+`PlayerRead.tell(vpip, pfr, hands)` (`src/apai/modeling/preflop_stats.py`) looks for the player whose VPIP and PFR against us would be these. Without the numbers nothing changes.
+Not connected to the live server or to a match yet: where the numbers come from, over how many hands, and whether they are heads-up numbers is still open. **Numbers from a
+table with more players must not be used as they are**; everyone plays far fewer hands there.
+
+Check on 20 people that no training saw: the numbers from their hands 301 to 600, scored on their hands 1 to 300. Gain in log chance per hand over plain GTO, trust included:
+
+| Hands | whole hand, from GTO | whole hand, told | after the flop, from GTO | after the flop, told |
+| --- | --- | --- | --- | --- |
+| 1–5 | 0 | +1.11 | 0 | 0 |
+| 6–10 | 0 | +0.76 | 0 | +0.01 |
+| 11–25 | +0.82 | +0.97 | +0.01 | +0.02 |
+| 26–50 | +1.01 | +1.04 | +0.04 | +0.04 |
+| 51–100 | +1.06 | +1.08 | +0.09 | +0.09 |
+
+So the hands he plays are known from the first hand instead of from about the tenth, and after 25 hands the numbers hardly add anything. They say almost nothing about his play after the
+flop: there we keep answering like GTO until his own hands show more. Counting the numbers as 25 or as 100 hands gave the same result. Ten `_v3` bots look the same.
+
 ## Match (decided before running)
 
 Heads-up at 100bb, both arms on the same decks, never used before (seeds 70 to 75 and 80 to 85).
