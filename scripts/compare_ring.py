@@ -19,6 +19,9 @@ import math
 import random
 
 from apai.eval.pairing import NotAPair, check_complete, check_settings
+from apai.eval.plans import PLANS, Rule, verdict
+
+SLOWEST = 10.0  # mean seconds per decision that a table can wait
 
 
 def deck_sums(chips: list[int], n: int) -> list[int]:
@@ -39,6 +42,7 @@ def main() -> None:
     ap.add_argument("--boot", type=int, default=5000)
     ap.add_argument("--from-deck", type=int, default=0, help="skip the first decks of every lineup")
     ap.add_argument("--allow-partial", action="store_true", help="compare the decks both arms have so far")
+    ap.add_argument("--plan", choices=PLANS, default=None, help="take the adoption rule from this plan")
     args = ap.parse_args()
     ra, rb = json.load(open(args.a, encoding="utf-8")), json.load(open(args.b, encoding="utf-8"))
     check_settings(ra["settings"], rb["settings"], f"{args.a} and {args.b}")
@@ -71,6 +75,14 @@ def main() -> None:
     print(
         f"pooled B − A {mean:+8.1f} ±{ci:.1f} bb/100  [{mean - ci:.1f}, {mean + ci:.1f}]  bootstrap [{lo:.1f}, {hi:.1f}]"
     )
+    if args.allow_partial:
+        print("decision: none, an early look")
+        return
+    result = verdict(mean, ci, PLANS[args.plan].rule if args.plan else Rule.NOT_WORSE)
+    slow = max(m.get("mean_decide_seconds", 0) for m in rb["lineups"])
+    if slow > SLOWEST:
+        result |= {"met": False, "next": f"live stays as it is: {slow:.1f} s per decision, limit {SLOWEST:g}"}
+    print("decision:", json.dumps(result))
 
 
 if __name__ == "__main__":

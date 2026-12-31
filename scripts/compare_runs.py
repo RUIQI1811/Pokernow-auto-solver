@@ -26,8 +26,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from apai.eval.pairing import NotAPair, check_complete, check_settings
-
-OPPONENTS = ("nit", "tag", "lag", "station", "maniac", "passive")
+from apai.eval.plans import PLANS, V3, Rule, verdict
 
 
 def load(path: Path) -> dict[int, dict]:
@@ -69,8 +68,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--a", nargs="+", required=True, help="baseline runs, label=dir/tag per seed")
     ap.add_argument("--b", nargs="+", required=True, help="compared runs, label=dir/tag per seed")
-    ap.add_argument("--opponents", default=",".join(OPPONENTS))
-    ap.add_argument("--from-deck", type=int, default=0)
+    ap.add_argument("--opponents", default=",".join(V3))
+    ap.add_argument("--from-deck", type=int, default=25, help="reads start at hand 50")
+    ap.add_argument("--plan", choices=PLANS, default=None, help="take the adoption rule from this plan")
     ap.add_argument("--big-blind", type=int, default=2)
     ap.add_argument("--jam-bb", type=int, default=50)
     ap.add_argument("--bootstrap", type=int, default=5000)
@@ -135,6 +135,15 @@ def main() -> None:
             for o, d in jams.items()
         },
     }
+    p = report["pooled"]
+    if args.allow_partial:
+        report["decision"] = "none: an early look"
+    elif all(o.endswith("_v3") for o in args.opponents.split(",")):
+        report["decision"] = "none here: against _v3 bots compare_less_luck.py decides (half the interval)"
+    else:
+        report["decision"] = verdict(
+            p["mean"], p["ci95"], PLANS[args.plan].rule if args.plan else Rule.NOT_WORSE
+        )
     text = json.dumps(report, indent=2)
     if args.out:
         args.out.write_text(text, encoding="utf-8")

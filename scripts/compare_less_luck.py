@@ -22,7 +22,7 @@ import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-STYLES = "nit_v3,tag_v3,lag_v3,station_v3,maniac_v3,passive_v3"
+from apai.eval.plans import PLANS, V3, Rule, verdict
 
 
 def load(path: Path) -> dict[int, dict]:
@@ -59,13 +59,15 @@ def stats(xs: list[float], unit: float) -> dict:
 
 
 def main() -> None:
+    from apai.agents.human_like import styles_id
     from apai.eval.pairing import NotAPair, check_complete, check_settings
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arm", nargs="+", action="append", required=True, help="NAME seed=dir/tag ...")
     ap.add_argument("--pairs", required=True, help="B-A,... by arm name")
-    ap.add_argument("--opponents", default=STYLES)
-    ap.add_argument("--from-deck", type=int, default=0)
+    ap.add_argument("--opponents", default=",".join(V3))
+    ap.add_argument("--plan", choices=PLANS, default=None, help="take the adoption rule from this plan")
+    ap.add_argument("--from-deck", type=int, default=25, help="reads start at hand 50")
     ap.add_argument("--to-deck", type=int, default=None, help="stop before this deck (a quick look)")
     ap.add_argument("--big-blind", type=int, default=2)
     ap.add_argument("--workers", type=int, default=os.cpu_count())
@@ -85,6 +87,9 @@ def main() -> None:
                     "settings"
                 ]
                 check_settings(settings[first], settings[arm], f"{first} and {arm}, {seed}")
+                check_settings(
+                    {"human_v3": styles_id()}, settings[arm], f"this commit's bots and {arm}, {seed}"
+                )
             for bot in args.opponents.split(","):
                 hands = {arm: load(Path(f"{runs[arm][seed]}.{bot}.hands.jsonl")) for arm in names}
                 base = hands[first]
@@ -123,7 +128,7 @@ def main() -> None:
         args.scores.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
     per_deck, per_hand = 100 / args.big_blind / 2, 100 / args.big_blind
-    report: dict = {"decks": len(jobs), "arms": {}, "pairs": {}}
+    report: dict = {"decks": len(jobs), "arms": {}, "pairs": {}, "decisions": {}}
     for arm in names:
         hands = [h for s in scored for h in s[arm]]
         report["arms"][arm] = {
@@ -143,6 +148,12 @@ def main() -> None:
             g: {"won": stats([r[2] for r in rs], per_deck), "less_luck": stats([r[3] for r in rs], per_deck)}
             for g, rs in groups.items()
         }
+        pooled = report["pairs"][f"{b}-{a}"]["pooled"]["less_luck"]
+        rule = PLANS[args.plan].rule if args.plan else Rule.NOT_WORSE
+        decides = args.to_deck is None
+        report["decisions"][f"{b}-{a}"] = (
+            verdict(pooled["mean"], pooled["ci95"], rule) if decides else "none: an early look"
+        )
     text = json.dumps(report, indent=2)
     if args.out:
         args.out.write_text(text, encoding="utf-8")

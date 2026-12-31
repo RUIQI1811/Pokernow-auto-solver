@@ -96,7 +96,8 @@ def test_the_encoding_check_itself(line, ok):
 
 # -------------------------------------------------------------------- suggest-only
 ACTS_ON_A_PAGE = re.compile(
-    r"\.click\(|dispatchEvent|(?:import|from)\s+(?:playwright|selenium|pyautogui|pynput|pydirectinput)"
+    r"\.click\(|dispatchEvent|stealth|webdriver"
+    r"|(?:import|from)\s+(?:playwright|selenium|pyautogui|pynput|pydirectinput)"
 )
 
 
@@ -109,6 +110,21 @@ def test_nothing_can_act_on_the_table():
             for p in files(("src", "scripts", "userscripts"), ".py", ".js")
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
             if ACTS_ON_A_PAGE.search(line)
+        ]
+    )
+
+
+BY_NAME = re.compile(r"taskkill\b.*/im\b|Stop-Process\b.*-Name|\bpkill\b|\bkillall\b", re.I)
+
+
+def test_nothing_kills_a_program_by_name():
+    """Live runs on a gto-server too: killing by name takes the suggestions down in the middle of a hand."""
+    report(
+        [
+            f"{p.relative_to(ROOT)}:{n}: kill by PID (taskkill /F /T /PID), live has a gto-server of the same name"
+            for p in files(("src", "scripts"), ".py", ".sh", ".cmd", ".ps1")
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if BY_NAME.search(line)
         ]
     )
 

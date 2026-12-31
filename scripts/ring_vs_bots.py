@@ -29,22 +29,24 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from apai.agents import make_agent
+from apai.agents.human_like import styles_id
 from apai.agents.sharingan import SharinganAgent
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
 from apai.eval.metrics import summarize
+from apai.eval.plans import NoPlan, check_run
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
 from apai.solvers.postflop import TREES
 from apai.solvers.preflop import LazyPreflop
 from apai.solvers.sharingan import SharinganServer
 
-# the v2 bots fold to bets; the original ones (tag, lag, ...) hardly do. Runs up to 2026-12-22 (G6, R6,
-# TAG6) used the original bots in the same lineups: pass them with --lineups to compare with those.
+# bots fitted to people. Older runs used other bots under the same lineup names (G6, R6, TAG6 the original
+# ones, later runs _v2): pass them with --lineups to compare with those.
 LINEUPS = (
-    "mixed=tag_v2,lag_v2,nit_v2,station_v2,maniac_v2;"
-    "soft=tag_v2,nit_v2,station_v2,passive_v2,passive_v2;"
-    "hard=tag_v2,tag_v2,lag_v2,lag_v2,nit_v2"
+    "soft=station_v3,maniac_v3,passive_v3,nit_v3,station_v3;"
+    "mixed=tag_v3,lag_v3,nit_v3,station_v3,maniac_v3;"
+    "hard=tag_v3,tag_v3,lag_v3,lag_v3,nit_v3"
 )
 HERO = "hero"
 SHARINGAN = "sharingan"
@@ -88,6 +90,9 @@ def hand_record(hist, index: int, stats: dict, before: dict) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--plan", default=None, help="the match in apai.eval.plans.PLANS that this run belongs to"
+    )
     ap.add_argument(
         "--hero", default="gto", help="gto (step 1), offset (step 2, reads), or a rule bot name for a control"
     )
@@ -133,6 +138,13 @@ def main() -> None:
 
     lineups = parse_lineups(args.lineups)
     n_players = 1 + len(lineups[0][1])
+    try:
+        bots = [b for _, table in lineups for b in table]
+        check_run(
+            args.plan, args.decks, args.seed, bots, args.save_hands and not args.no_hand_seeds, n_players
+        )
+    except NoPlan as e:
+        ap.error(str(e))
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-ring-vs-bots"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{args.tag}.json"
@@ -141,6 +153,7 @@ def main() -> None:
             **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
             "out_dir": str(out_dir),
             "gtopen_commit": PINNED_COMMIT,
+            "human_v3": styles_id(),
         },
         "lineups": [],
     }

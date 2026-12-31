@@ -6,6 +6,9 @@ agent's solve statistics go to experiments/<date>-gto-vs-bots/<tag>.json.
 
   python scripts/gto_vs_bots.py --decks 20 --flop-iters 20 --tag smoke
 
+``--agent live`` plays what live_server.py plays at this stack, the usual control arm; flags given next to it
+change it (``--agent live --trust 0.9``). From 200 decks on a run needs ``--plan`` (apai.eval.plans).
+
 ``--agent offset`` plays the offset GTO agent instead (Phase 5): GTO re-solved each street
 against a read on the opponent taken only from the public histories of this match,
 refreshed every ``--refresh`` hands. Same ``--seed`` = same decks, so the two arms pair up
@@ -21,15 +24,20 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
+from live_server import parser as live_parser
+
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.agents.human_like import styles_id
 from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, aggr_limits
 from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent
 from apai.core.types import Street
 from apai.env import TableConfig
 from apai.eval import run_match
 from apai.eval.metrics import summarize
+from apai.eval.plans import V3, NoPlan, check_run
 from apai.eval.river_replay import RiverAgent, RiverReplays, TurnKeeper
+from apai.live.settings import match_settings
 from apai.modeling.trained_read import TrainedRead
 from apai.solvers.flop_library import FlopLibrary
 from apai.solvers.gtopen import PINNED_COMMIT, GTOpenClient, GTOpenServer
@@ -68,8 +76,16 @@ def hand_record(hist, index: int, stats: dict, before: dict) -> dict:
 
 
 def main() -> None:
+    args = parse()
+    play(args)
+
+
+def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--opponents", default="nit,tag,lag,station,maniac,passive")
+    ap.add_argument(
+        "--plan", default=None, help="the match in apai.eval.plans.PLANS that this run belongs to"
+    )
+    ap.add_argument("--opponents", default=",".join(V3))
     ap.add_argument("--decks", type=int, default=20, help="decks per opponent; each is played twice")
     ap.add_argument("--stack", type=int, default=200, help="starting stack in chips (blinds 1/2)")
     ap.add_argument("--seed", type=int, default=0)
@@ -99,7 +115,7 @@ def main() -> None:
         help="the bot opens postflop betting with a random one of these pot fractions instead of "
         "its own size (e.g. 0.08,0.15,0.25,1.5,2)",
     )
-    ap.add_argument("--agent", choices=["gto", "offset", "trained"], default="gto")
+    ap.add_argument("--agent", choices=["gto", "offset", "trained", "live"], default="gto")
     ap.add_argument("--trust", type=float, default=0.5, help="offset, trained: trust in the read (1 = full)")
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
     ap.add_argument(
@@ -234,9 +250,24 @@ def main() -> None:
     )
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out-dir", type=Path, default=None)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    if args.agent == "live":
+        live = match_settings(live_parser().parse_args([]), args.stack / TableConfig().big_blind)
+        ap.set_defaults(**live)
+        args = ap.parse_args(argv)
+        args.agent = live["agent"]
     if args.river_replays and args.agent != "offset":
         ap.error("--river-replays needs --agent offset")
+    try:
+        check_run(
+            args.plan, args.decks, args.seed, args.opponents.split(","), args.hand_seeds and args.save_hands
+        )
+    except NoPlan as e:
+        ap.error(str(e))
+    return args
+
+
+def play(args: argparse.Namespace) -> None:
 
     iters = {Street.FLOP: args.flop_iters, Street.TURN: args.turn_iters, Street.RIVER: args.river_iters}
     out_dir = args.out_dir or Path("experiments") / f"{dt.date.today():%Y%m%d}-gto-vs-bots"
@@ -247,6 +278,7 @@ def main() -> None:
             **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
             "out_dir": str(out_dir),
             "gtopen_commit": PINNED_COMMIT,
+            "human_v3": styles_id(),
         },
         "matches": [],
     }
