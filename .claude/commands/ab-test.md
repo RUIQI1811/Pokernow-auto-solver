@@ -49,7 +49,7 @@ python scripts/compare_runs.py \
   --from-deck 25 --out experiments/<实验名>/compare.json
 ```
 
-对手是 `_v3` 机器人的单挑对战，再跑 `scripts/compare_less_luck.py`（用法见文件开头）：它去掉大部分
+对手是 `_v3`、`odd` 或 `shift` 机器人的单挑对战，再跑 `scripts/compare_less_luck.py`（用法见文件开头）：它去掉大部分
 运气，误差约为一半。两个分数都要写，以它为准（`docs/phase12-low-variance-compare.md`）。
 其他机器人只能用 `compare_runs.py`。
 

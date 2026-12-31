@@ -17,7 +17,7 @@ The read that starts at GTO (docs/phase14-gto-start.md) also learns from hands o
     python scripts/train_read.py gto data/gto G3-*.hands.jsonl:100 D200-G-*.hands.jsonl:200
     python scripts/train_read.py odd data/odd --players 2800
     python scripts/train_read.py prove data/test --half-life 200
-    python scripts/train_read.py train data/train --gto data/gto --odd data/odd --dim 20 --out src/apai/modeling/gto_read.npz
+    python scripts/train_read.py train data/train --gto data/gto --odd data/odd --dim 20 --minutes 9 --out src/apai/modeling/gto_read.npz
 
 The network learns from what an opponent sees. The chance of a hand's actions is averaged over the cards the player
 could have held (only the true ones when he showed them), and the player's own vector is learned along with the
