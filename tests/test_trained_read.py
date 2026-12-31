@@ -22,6 +22,7 @@ from apai.modeling.line_state import (
     board_strength,
     walk,
 )
+from apai.modeling.preflop_stats import PreflopRates
 from apai.modeling.trained_read import Belief, TrainedRead, seen_hand
 
 BOARD = ("Ks", "7h", "2d", "9d", "4c")
@@ -200,6 +201,30 @@ def test_trust_comes_from_his_own_hands_and_survives_a_restart():
     again = PlayerRead("him", read.model)
     again.restore(json.loads(json.dumps(read.state())))
     assert again.proof == pytest.approx(read.proof) and np.allclose(again.z, read.z)
+
+
+def test_vpip_and_pfr_tell_his_range_before_the_first_hand():
+    model = TrainedRead.starting_at("gto")
+    rates = PreflopRates(model)
+    agent = TrainedGtoAgent(None, PlayerRead("him", model), 0.75)
+    assert agent.read.tell(vpip=0.45, pfr=0.10, hands=200)
+    nothing, _, raises = rates(agent.read.z)
+    assert (1 - nothing, raises) == pytest.approx((0.45, 0.10), abs=0.04)
+    assert agent.range_trust > 0.7 and agent.trust == 0  # nothing is known of his play after the flop
+
+    nothing, _, raises = rates(np.zeros(model.dim))
+    agent = TrainedGtoAgent(None, PlayerRead("gto", model), 0.75)
+    assert agent.read.tell(1 - nothing, raises, 200)
+    assert agent.range_trust == agent.trust == 0  # the numbers of a GTO player
+
+
+def test_vpip_and_pfr_come_too_late_once_his_hands_are_read(model):
+    read, _ = read_after(make_agent("station_v3", name="him", seed=1), 5)
+    z = read.z
+    assert not read.tell(0.45, 0.10, 200) and (read.z == z).all()
+    assert not PlayerRead("him", model).tell(0.45, 0.10, 200)  # this read starts at the average person
+    with pytest.raises(ValueError, match="not possible"):
+        PlayerRead("him", TrainedRead.starting_at("gto")).tell(0.10, 0.45, 200)
 
 
 def test_with_a_half_life_old_hands_fade(model):

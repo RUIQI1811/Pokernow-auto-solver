@@ -21,6 +21,7 @@ from apai.agents.offset_gto import ramped_trust
 from apai.core.types import ActionKind, HandHistory, Observation, Street
 from apai.eval.card_tables import CARD_INDEX, CARDS, COMBOS, HAS_CARD, combo
 from apai.modeling.line_state import ALL_IN, FIRST_SIZE, FOLD, PASSIVE, SIZE_EDGES, STREETS, LineState
+from apai.modeling.preflop_stats import told
 from apai.modeling.trained_read import Belief, Seen, TrainedRead, seen_hand
 from apai.solvers.gtopen import GTOpenError
 from apai.solvers.locking import _steps
@@ -68,6 +69,15 @@ class PlayerRead:
         if not self.model.starts_at_gto:
             return 1.0, 1.0
         return tuple(np.tanh(np.maximum(self.odds, 0) / 2).tolist())
+
+    def tell(self, vpip: float, pfr: float, hands: int) -> bool:
+        """Start from his heads-up VPIP and PFR (shares, over ``hands`` hands). Only before any hand of his is in the read:
+        after that his own hands know better. Returns whether the numbers were used."""
+        if not self.model.starts_at_gto or self.version:
+            return False
+        self.belief, odds = told(self.model, vpip, pfr, hands)
+        self.odds = np.array([odds, 0.0])
+        return True
 
     def due(self) -> bool:
         """Whether the read takes in the waiting hands now."""
