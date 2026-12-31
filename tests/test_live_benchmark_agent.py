@@ -93,6 +93,66 @@ def test_status_line(tmp_path):
     assert "力度 15%" in ramped.status()
 
 
+def _watch(agent, hands):
+    agent.current = agent._trained_agent("b")  # as if act() had just used it
+    for i in range(hands):
+        hand = _hand(i)
+        hand.board = ["As", "7d", "2c"]
+        agent.observe(hand)
+
+
+def test_trained_read_is_saved_with_the_hands_still_waiting(tmp_path):
+    path = tmp_path / "reads.json"
+    a = _agent(path, trained_read=0.75)
+    assert "按一般人的打法" in (_watch(a, 0) or a.status())
+    _watch(a, 7)  # fewer than one update
+    b = _agent(path, trained_read=0.75)
+    assert b.trained("b").hands == 7 and abs(b.trained("b").z).max() > 0
+    assert b.tracker("b").hands == 7  # the counted read goes on in the background
+    _watch(b, 18)
+    assert b.trained("b").version == 1 and "按这些手牌调整" in b.status()
+
+    c = _agent(path)  # switched off: nothing of it is used, and nothing is lost
+    c.observe(_hand(0))
+    saved = json.loads(path.read_text(encoding="utf-8"))["b"]
+    assert not c.trained_reads and saved["hands"] == 26 and saved["trained"]["hands"] == 25
+
+
+def test_a_hand_the_trained_read_cannot_take_is_skipped(tmp_path):
+    a = _agent(tmp_path / "reads.json", trained_read=0.75)
+    _watch(a, 1)
+    a.observe(_hand(1))  # the board was not read
+    _watch(a, 1)
+    assert a.tracker("b").hands == 3 and a.trained("b").hands == 2
+
+
+@pytest.mark.parametrize(
+    ("trust", "bb", "agent"),
+    [
+        (0.75, 100, "trained"),
+        (0.75, 400, "trained"),
+        (0.75, 450, "counted"),
+        (0.75, 30, "counted"),
+        (None, 100, "counted"),
+    ],
+)
+def test_trained_read_plays_heads_up_at_the_stacks_it_knows(monkeypatch, trust, bb, agent):
+    class Fake:
+        def __init__(self, kind):
+            self.kind = kind
+
+        def act(self, obs):
+            return self.kind
+
+    monkeypatch.setattr("apai.live.benchmark_agent.OffsetGtoAgent", lambda *a, **k: Fake("counted"))
+    monkeypatch.setattr("apai.live.benchmark_agent.TrainedGtoAgent", lambda *a, **k: Fake("trained"))
+    me, him = (SimpleNamespace(name=n, stack=bb * 2 - paid) for n, paid in (("me", 1), ("him", 2)))
+    blinds = [ActionRecord(P, 0, K.POST_SB, 1, 1), ActionRecord(P, 1, K.POST_BB, 2, 2)]
+    a = BenchmarkAgent(client=None, trained_read=trust)
+    obs = SimpleNamespace(me=me, players=[me, him], seat=0, big_blind=2, actions=blinds)
+    assert a.act(obs) == agent and a.opponent == "him"
+
+
 def _ring_hand(i):
     # 3-handed: me (button) folds, c raises from the SB, b calls in the BB; b folds to a flop bet
     acts = [

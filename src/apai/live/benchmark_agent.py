@@ -7,12 +7,15 @@ import logging
 from pathlib import Path
 
 from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, ramped_trust
+from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent, starting_depth
 from apai.core.types import HandHistory, Observation, Street
+from apai.modeling.trained_read import TrainedRead
 from apai.solvers.postflop import TREES
 
 log = logging.getLogger(__name__)
 
 TRUST = 0.3
+TRAINED_DEPTH = (40, 400)  # big blinds: the stacks the trained read was fitted on
 
 
 class BenchmarkAgent:
@@ -36,6 +39,9 @@ class BenchmarkAgent:
     ``raise_reads``: his answers to raises are read apart from his answers to bets (same place).
     ``river_jam_guard``: heads-up, no thin river jams on the read's word (see
     :class:`~apai.agents.offset_gto.OffsetGtoAgent`); not used with more players.
+    ``trained_read``: heads-up, answer the read trained on hands of people with this trust (see
+    :class:`~apai.agents.trained_gto.TrainedGtoAgent`, docs/phase13-trained-read.md) when the smaller stack starts
+    the hand inside ``TRAINED_DEPTH``. The counted read goes on in the background for all other hands. None: off.
     ``multiway_search``: with three players on the flop, solve the street instead of using the
     multiway rule (docs/phase9-multiway-search.md).
     ``ring_saves``: GTOpen preflop save name per table size, e.g. ``ring{n}-100bb``; with
@@ -66,6 +72,7 @@ class BenchmarkAgent:
         raise_reads: bool = False,
         multiway_search: bool = False,
         river_jam_guard: float | None = None,
+        trained_read: float | None = None,
     ) -> None:
         self.client, self.flop_library, self.refresh = client, flop_library, refresh
         self.first_read, self.trust_ramp = first_read, trust_ramp
@@ -79,6 +86,10 @@ class BenchmarkAgent:
         self.raise_reads = raise_reads
         self.multiway_search = multiway_search
         self.river_jam_guard = river_jam_guard
+        self.trained_read = trained_read
+        self.model = TrainedRead.load() if trained_read else None
+        self.trained_reads: dict[str, PlayerRead] = {}
+        self.trained_agent: TrainedGtoAgent | None = None
         self.pf_reads_aggr = pf_reads_aggr
         self.reads_file = Path(reads_file) if reads_file else None
         self.trackers: dict[str, ReadTracker] = {}
@@ -113,6 +124,14 @@ class BenchmarkAgent:
             self.trackers[name] = t
         return t
 
+    def trained(self, name: str) -> PlayerRead:
+        read = self.trained_reads.get(name)
+        if read is None:
+            read = self.trained_reads[name] = PlayerRead(name, self.model)
+            if "trained" in self._saved.get(name, {}):
+                read.restore(self._saved[name]["trained"])
+        return read
+
     def act(self, obs: Observation):
         self.me = obs.me.name
         self.players = len(obs.players)
@@ -120,6 +139,10 @@ class BenchmarkAgent:
             self.current = self._ring(len(obs.players))
             return self.current.act(obs)
         opp = obs.players[1 - obs.seat].name
+        if self.trained_read and TRAINED_DEPTH[0] <= starting_depth(obs) <= TRAINED_DEPTH[1]:
+            self.opponent = opp
+            self.current = self._trained_agent(opp)
+            return self.current.act(obs)
         if self.agent is None:
             self.agent = OffsetGtoAgent(
                 self.client,
@@ -141,11 +164,25 @@ class BenchmarkAgent:
                 river_jam_guard=self.river_jam_guard,
                 name="apai",
             )
-        if opp != self.opponent:
-            self.opponent = opp
-            self.agent.tracker = self.tracker(opp)
+        self.opponent = opp
+        self.agent.tracker = self.tracker(opp)
         self.current = self.agent
         return self.agent.act(obs)
+
+    def _trained_agent(self, opp: str) -> TrainedGtoAgent:
+        if self.trained_agent is None:
+            self.trained_agent = TrainedGtoAgent(
+                self.client,
+                self.trained(opp),
+                trust=self.trained_read,
+                pure_above=self.pure_above,
+                flop_tree=TREES[self.tree][0],
+                later_tree=TREES[self.tree][1],
+                flop_library=self.flop_library,
+                name="apai",
+            )
+        self.trained_agent.read = self.trained(opp)
+        return self.trained_agent
 
     def _ring(self, n: int):
         if not self.ring_saves:
@@ -208,12 +245,20 @@ class BenchmarkAgent:
         if self.opponent is None or self.opponent not in hist.players:
             return
         self.tracker(self.opponent).observe(hist)
+        if self.trained_read:
+            try:
+                self.trained(self.opponent).observe(hist)
+            except Exception:  # a hand read badly off the table must not stop the suggestions
+                log.exception("the trained read skipped hand %s", hist.hand_id)
         self._save()
 
     def _save(self) -> None:
         if not self.reads_file:
             return
-        self._saved.update({name: t.state() for name, t in self.trackers.items()})
+        for name, t in self.trackers.items():
+            self._saved[name] = {**self._saved.get(name, {}), **t.state()}
+        for name, read in self.trained_reads.items():
+            self._saved.setdefault(name, {})["trained"] = read.state()
         tmp = self.reads_file.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(self._saved, ensure_ascii=False), encoding="utf-8")
@@ -228,6 +273,11 @@ class BenchmarkAgent:
             return f"{self.players} 人桌：{len(reads)} 位对手已有读数" if self.me else ""
         if self.opponent is None:
             return ""
+        if self.current is not None and self.current is self.trained_agent:
+            read = self.trained(self.opponent)
+            if read.version == 0:
+                return f"对 {self.opponent}：已记 {read.hands} 手，先按一般人的打法针对"
+            return f"对 {self.opponent}：已记 {read.hands} 手，按这些手牌调整后针对"
         t = self.tracker(self.opponent)
         if t.version == 0:
             nxt = self.first_read or self.refresh

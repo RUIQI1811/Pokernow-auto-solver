@@ -64,8 +64,8 @@ class PlayerRead:
         return self.z.round(3).tolist()
 
     def state(self) -> dict:
-        """Everything needed to continue from here. Up to 49 hands that are not in the read yet are lost."""
-        b = self.belief
+        """Everything needed to continue from here. Hands still waiting for the next update are taken in now."""
+        b = self.model.fit(self._new, self.belief) if self._new else self.belief
         return {
             "hands": self.hands,
             "version": self.version,
@@ -99,6 +99,12 @@ def line_of(obs: Observation) -> tuple[LineState, list[tuple[LineState, int]]]:
     while state.street < STREETS.index(obs.street):
         state = state.deal(obs.board[: state.street + 3])
     return state, line
+
+
+def starting_depth(obs: Observation) -> float:
+    """The smaller of the two stacks at the start of the hand, in big blinds."""
+    paid = [sum(a.amount for a in obs.actions if a.seat == i) for i in range(len(obs.players))]
+    return min(p.stack + x for p, x in zip(obs.players, paid, strict=True)) / obs.big_blind
 
 
 def on_tree(chances: np.ndarray, kinds: list[str], sizes: list[float | None], jam: int | None) -> np.ndarray:

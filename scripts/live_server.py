@@ -92,6 +92,14 @@ def main() -> None:
         "hands, else play GTO (docs/phase12-low-variance-compare.md; 0: off)",
     )
     ap.add_argument(
+        "--trained-read",
+        type=float,
+        default=0.0,
+        metavar="TRUST",
+        help="heads-up at 40 to 400 big blinds: answer the read trained on hands of people, with this trust "
+        "(0.75 passed its match, docs/phase13-trained-read.md; 0: the counted read)",
+    )
+    ap.add_argument(
         "--pf-reads-aggr",
         default="0.65,0.75",
         help="LOW,HIGH limits on the opponent's unbet postflop aggression for --pf-reads: "
@@ -150,6 +158,7 @@ def main() -> None:
                 raise_reads=args.raise_reads,
                 multiway_search=args.multiway_search,
                 river_jam_guard=args.river_jam_guard or None,
+                trained_read=args.trained_read or None,
                 ring_saves=None if args.ring_saves == "off" else args.ring_saves,
             )
         )
