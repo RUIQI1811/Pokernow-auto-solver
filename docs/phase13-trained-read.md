@@ -135,7 +135,7 @@ checked on above were never part of the training, but they are of the same time 
 
 Against the bots, live won 37.3 ±15.2 and the trained read 54.2 ±13.9 (luck removed).
 
-**Decision: the rule is met** (mean above 0, lower end +4.3, no crash). Whether it goes live is Ruiqi's choice. Until then it stays off.
+**Decision: the rule is met** (mean above 0, lower end +4.3, no crash). Ruiqi chose to use it live on 2026-12-31.
 
 * **First 50 hands** (does not decide): +10.3 ±34.3, which says nothing either way.
 * **Big pots are rarer.** It puts 50 big blinds or more into a postflop bet in 338 hands, live in 947. Chips won in those hands: 6,869 against 9,273.
@@ -147,7 +147,7 @@ Against the bots, live won 37.3 ±15.2 and the trained read 54.2 ±13.9 (luck re
 
 ## Live switch
 
-`live_server.py --trained-read 0.75`, off by default. It plays heads-up when the smaller stack starts the hand with 40 to 400 big blinds. All other hands, and tables of three
+On by default since 2026-12-31. `live_server.py --trained-read 0` goes back to the counted read. It plays heads-up when the smaller stack starts the hand with 40 to 400 big blinds. All other hands, and tables of three
 or more, keep the counted read, which goes on counting in the background. Both reads of an opponent are saved in the same file, so switching back loses nothing.
 
 ## Limits
