@@ -76,9 +76,10 @@ uv run pytest            # 推送前跑这一条：含 ruff 和下面的规则�
 - 两组用同样的 `--seed`、`--hand-seeds`、`--save-hands`，单挑默认 6 个 `_v3` 机器人
   （`nit_v3,tag_v3,lag_v3,station_v3,maniac_v3,passive_v3`）× 500 副牌 × 两个种子，
   `--from-deck 25`（读牌从第 50 手开始）。流程见 `/ab-test`。
-- 对 `_v3` 的单挑同时报两个分数：`compare_runs.py` 和 `compare_less_luck.py`，**以后者为准**，
+- 对 `_v3`、`odd`、`shift` 的单挑同时报两个分数：`compare_runs.py` 和 `compare_less_luck.py`，**以后者为准**，
   它的误差约为一半（`docs/phase12-low-variance-compare.md`）。
 - 机器人有三代：`_v3` 照真人手牌拟合，用它做判断。`_v2` 会弃牌但仍是规则机器人，只用来和以前的结果对照。
+  `odd<n>` 打法古怪、`shift<n>` 每 250 手换一种打法，用来考读牌能不能认出新风格（`docs/phase14-gto-start.md`）。
   **不带后缀的旧版不再用来做判断**（Ruiqi，2026-12-24）：它们面对下注几乎不弃牌。
   12 月 24 日之前的结论大多来自旧版，引用时要注明。
 - `gto_vs_bots.py` 不写 `--opponents` 时用的还是旧版，`ring_vs_bots.py` 不写 `--lineups` 时用 `_v2`：都要写明。

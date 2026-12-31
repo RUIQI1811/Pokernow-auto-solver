@@ -1,4 +1,4 @@
-"""Score finished heads-up hands against a ``_v3`` bot with most of the luck taken out.
+"""Score finished heads-up hands against a ``_v3``, ``odd`` or ``shift`` bot with most of the luck taken out.
 
 The bot's chances are known for every hand it could hold (:func:`action_chances`), so
 :func:`score` replaces its one hand by all hands it could hold, weighted by how likely it would
@@ -19,6 +19,8 @@ from scipy.special import ndtr
 
 from apai.agents.hand_strength import preflop_percentile
 from apai.agents.human_like import PREFLOP_BLUR, SAMPLES, SIZE_BLUR, HumanAgent, cell_key
+from apai.agents.odd import OddAgent
+from apai.agents.trained_gto import line_of
 from apai.core.types import Action, ActionKind, HandHistory, Observation, Street
 from apai.env.table import Table, TableConfig
 from apai.eval.card_tables import CARD_INDEX, CARDS, COMBOS, HAS_CARD, FlopTables, combo, preflop_vs_each
@@ -45,11 +47,28 @@ def measured(win: np.ndarray, tie: np.ndarray) -> np.ndarray:
     return np.maximum(np.fft.ifft(one**SAMPLES, axis=1).real, 0)
 
 
-def action_chances(bot: HumanAgent, obs: Observation, seen: np.ndarray | None) -> dict[str | int, np.ndarray]:
+def odd_chances(bot: OddAgent, obs: Observation) -> dict[str | int, np.ndarray]:
+    """:func:`action_chances` of a bot with odd habits. Mirrors :meth:`OddAgent.act`."""
+    state = line_of(obs)[0]
+    out: dict[str | int, np.ndarray] = {}
+    for k, p in enumerate(bot.habits.chances(state, np.arange(len(COMBOS))).T):
+        if p.any():
+            act = bot.action(obs, state, k)
+            kinds = {ActionKind.FOLD: FOLD, ActionKind.CHECK: PASSIVE, ActionKind.CALL: PASSIVE}
+            key = kinds.get(act.kind, act.amount)
+            out[key] = out.get(key, 0) + p
+    return out
+
+
+def action_chances(
+    bot: HumanAgent | OddAgent, obs: Observation, seen: np.ndarray | None
+) -> dict[str | int, np.ndarray]:
     """Chance of every action of ``bot`` for each of the 1326 hands it could hold.
 
     ``seen``: :func:`measured` equities on this board, None before the flop. The hole cards in
     ``obs`` are not used. Mirrors :meth:`HumanAgent.act`."""
+    if isinstance(bot, OddAgent):
+        return odd_chances(bot, obs)
     if bot.bet_sizes:
         raise ValueError("set bet sizes are not supported")
     params = bot.params_for(len(obs.players))
@@ -196,7 +215,9 @@ class DeckScorer:
             self._mine[mine, board] = self._tables(board).vs_each(mine, list(board[3:]))
         return self._mine[mine, board]
 
-    def score(self, record: dict, bot: HumanAgent, agent: str = "gto", stack: int = 200) -> Score:
+    def score(self, record: dict, bot: HumanAgent | OddAgent, agent: str = "gto", stack: int = 200) -> Score:
+        if isinstance(bot, OddAgent):
+            bot.new_hand(record["index"])
         hist, views = replay(record, stack)
         me = hist.players.index(agent)
         him = 1 - me

@@ -1,5 +1,6 @@
 """The trained read of the opponent (docs/phase13-trained-read.md)."""
 
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 
 from apai.agents import make_agent
 from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent, blend, line_of, on_tree, range_text
-from apai.core.types import ActionKind, ActionRecord, HandHistory, Street
+from apai.core.types import Action, ActionKind, ActionRecord, HandHistory, Street
 from apai.env.table import Table, TableConfig
 from apai.eval.card_tables import CARD_INDEX, HAS_CARD, combo
 from apai.modeling.line_state import (
@@ -154,6 +155,68 @@ def test_the_read_moves_toward_the_player_and_survives_a_restart(model):
     again = PlayerRead("him", model)
     again.restore(read.state())
     assert np.allclose(again.z, read.z) and (again.hands, again.version) == (50, 2)
+
+
+class PlaysTheStart:
+    """Plays what a model expects of a player nobody knows: GTO, for the model that starts there."""
+
+    def __init__(self, model, name):
+        self.model, self.name, self.rng = model, name, np.random.default_rng(3)
+
+    def act(self, obs):
+        state = line_of(obs)[0]
+        p = self.model.chances(state, self.model.start.z)[combo(obs.hole_cards)]
+        k, legal = self.rng.choice(N_ACTIONS, p=p), obs.legal
+        if k == FOLD:
+            return Action.fold()
+        if k == PASSIVE or legal.min_raise_to is None:
+            return Action.check() if legal.can_check else Action.call()
+        to = round(max(p.street_bet for p in obs.players) + (state.pot + state.to_call) * 0.7)
+        to = legal.max_raise_to if k == ALL_IN else max(legal.min_raise_to, min(to, legal.max_raise_to))
+        return Action(ActionKind.RAISE if legal.facing_bet else ActionKind.BET, to)
+
+
+def read_after(opponent, hands, read=None, start=0):
+    """The read of an opponent, and the agent that uses it, after hands against a person-like bot."""
+    read = read or PlayerRead(opponent.name, TrainedRead.starting_at("gto"))
+    other = make_agent("tag_v3", name="other", seed=1)
+    for i in range(start, start + hands):
+        table = Table(TableConfig(n_players=2, starting_stack=200))
+        read.observe(table.play_hand([opponent, other], deck_seed=i, button=i % 2))
+    return read, TrainedGtoAgent(None, read, trust=0.75)
+
+
+def test_an_unknown_player_and_a_gto_player_get_plain_gto():
+    gto = TrainedRead.starting_at("gto")
+    read, agent = read_after(PlaysTheStart(gto, "him"), 0)
+    assert not read.z.any() and (agent.trust, agent.range_trust) == (0, 0)
+    read, agent = read_after(PlaysTheStart(gto, "him"), 100, read)
+    assert read.hands == 100 and (agent.trust, agent.range_trust) == (0, 0)
+
+
+def test_trust_comes_from_his_own_hands_and_survives_a_restart():
+    read, agent = read_after(make_agent("station_v3", name="him", seed=1), 200)
+    assert agent.trust > 0.5 and agent.range_trust > 0.5
+    again = PlayerRead("him", read.model)
+    again.restore(json.loads(json.dumps(read.state())))
+    assert again.proof == pytest.approx(read.proof) and np.allclose(again.z, read.z)
+
+
+def test_with_a_half_life_old_hands_fade(model):
+    start = Belief.start(2)
+    known = Belief(np.array([1.0, -2.0]), np.diag([5.0, 9.0]))
+    assert np.allclose(known.fade(start, 1.0).z, known.z)
+    assert np.allclose(known.fade(start, 0.0).z, 0) and np.allclose(
+        known.fade(start, 0.0).precision, np.eye(2)
+    )
+    reads = [PlayerRead("him", model, half) for half in (None, 25)]
+    for answer in ("fold", "call"):
+        for read in reads:
+            for _ in range(50):
+                read.observe(defends(answer))
+    state = LineState(0, 1, 2, 200).play(ActionKind.RAISE, 6)
+    slow, fast = (model.chances(state, r.z)[:, FOLD].mean() for r in reads)
+    assert fast < slow  # he calls now
 
 
 def test_the_read_never_sees_cards_that_were_not_shown(model, played):

@@ -34,21 +34,60 @@ _SIZES = np.log([0.3, 0.5, 0.75, 1.0, 1.7, 3.0])
 _POSTS = (ActionKind.POST_SB, ActionKind.POST_BB)
 
 
+MAX_DOUBT = 3.0  # the log odds for GTO go no higher than this, so that a player who changes is noticed soon
+MIN_TRUST = 0.05  # less trust than this is plain GTO
+
+
 class PlayerRead:
     """The trained read of one opponent, updated from the public histories of the hands so far. It starts as the
-    average person and takes in the new hands every 25 hands up to 200, then every 50. Used like
-    :class:`~apai.agents.offset_gto.ReadTracker`."""
+    average person, or as GTO with a model that starts there, and takes in the new hands every 25 hands up to 200, then
+    every 50; a model that starts at GTO already every 5 hands up to 25. Used like
+    :class:`~apai.agents.offset_gto.ReadTracker`.
 
-    def __init__(self, opponent: str, model: TrainedRead) -> None:
-        self.opponent, self.model = opponent, model
+    ``half_life``: a hand counts half as much after this many more hands, so the read follows a player who changes his
+    style. None: all hands count the same."""
+
+    def __init__(self, opponent: str, model: TrainedRead, half_life: int | None = None) -> None:
+        self.opponent, self.model, self.half_life = opponent, model, half_life
         self.hands = self.version = 0  # version: updates so far
         self.read_hands = 0  # hands that are in the read
-        self.belief = Belief.start(model.dim)
+        self.belief = model.start
+        self.odds = np.zeros(
+            2
+        )  # log odds that he is not playing GTO: from whole hands, from his play after the flop
         self._new: list[Seen] = []
 
     @property
     def z(self) -> np.ndarray:
         return self.belief.z
+
+    @property
+    def proof(self) -> tuple[float, float]:
+        """How far his own hands show that he does not play GTO, 0 (not at all) to 1: for his range, and for his play
+        after the flop. Always 1 with a model that starts at the average person."""
+        if not self.model.starts_at_gto:
+            return 1.0, 1.0
+        return tuple(np.tanh(np.maximum(self.odds, 0) / 2).tolist())
+
+    def due(self) -> bool:
+        """Whether the read takes in the waiting hands now."""
+        first = 5 if self.model.starts_at_gto and self.hands <= 25 else 25
+        return self.hands % (first if self.hands <= 200 else 50) == 0
+
+    def take_in(self, hands: list[Seen]) -> None:
+        self.belief, self.odds = self._with(hands)
+
+    def _with(self, hands: list[Seen]) -> tuple[Belief, np.ndarray]:
+        """The belief and the odds once these hands are in them."""
+        if not hands:
+            return self.belief, self.odds
+        belief, odds = self.belief, self.odds
+        if self.model.starts_at_gto:  # judged by the read as it was before these hands
+            odds = odds + self.model.evidence(hands, belief.z)
+        if self.half_life:
+            keep = 0.5 ** (len(hands) / self.half_life)
+            belief, odds = belief.fade(self.model.start, keep), odds * keep
+        return self.model.fit(hands, belief), np.maximum(odds, -MAX_DOUBT)
 
     def observe(self, hist: HandHistory) -> None:
         hist = hist.public_view()
@@ -57,8 +96,8 @@ class PlayerRead:
             if seen is not None:
                 self._new.append(seen)
         self.hands += 1
-        if self.hands % (25 if self.hands <= 200 else 50) == 0:
-            self.belief = self.model.fit(self._new, self.belief)
+        if self.due():
+            self.take_in(self._new)
             self._new = []
             self.version += 1
             self.read_hands = self.hands
@@ -68,13 +107,14 @@ class PlayerRead:
 
     def state(self) -> dict:
         """Everything needed to continue from here. Hands still waiting for the next update are taken in now."""
-        b = self.model.fit(self._new, self.belief) if self._new else self.belief
+        b, odds = self._with(self._new)
         return {
             "hands": self.hands,
             "version": self.version,
             "read_hands": self.hands,
             "z": b.z.tolist(),
             "precision": b.precision.tolist(),
+            "odds": odds.tolist(),
             "model": self.model.name,
         }
 
@@ -83,6 +123,7 @@ class PlayerRead:
         self.read_hands = state.get("read_hands", self.hands)
         if state["model"] == self.model.name:  # another model's vector means nothing here
             self.belief = Belief(np.array(state["z"]), np.array(state["precision"]))
+            self.odds = np.array(state.get("odds", (0.0, 0.0)))
         else:
             self.read_hands = 0
 
@@ -162,6 +203,8 @@ def blend(solver: str, read: np.ndarray, trust: float, board: Sequence[str]) -> 
 
 class TrainedGtoAgent(HeadsUpGtoAgent):
     """``trust``: how far the read is believed, 0 (plain GTO) to 1.
+    With a read that starts at GTO, ``trust`` is only for a player whose own hands show that he does not play GTO
+    (:attr:`PlayerRead.proof`); until then, and against a player who does, we play plain GTO.
     ``trust_ramp``: a player we have not seen yet gets plain GTO, and the trust climbs evenly to ``trust`` until this
     many of his hands are in the read. None: ``trust`` from the first hand, on the average person."""
 
@@ -179,10 +222,20 @@ class TrainedGtoAgent(HeadsUpGtoAgent):
 
     @property
     def trust(self) -> float:
-        return ramped_trust(self.full_trust, self.read.read_hands, self.trust_ramp)
+        """In what he does after the flop."""
+        return self._trust(self.read.proof[1])
+
+    @property
+    def range_trust(self) -> float:
+        """In the hands he holds."""
+        return self._trust(self.read.proof[0])
+
+    def _trust(self, proof: float) -> float:
+        trust = proof * ramped_trust(self.full_trust, self.read.read_hands, self.trust_ramp)
+        return trust if trust >= MIN_TRUST else 0.0
 
     def _start_street(self, obs: Observation) -> bool:
-        if self.trust <= 0 or obs.street is Street.PREFLOP:
+        if max(self.trust, self.range_trust) <= 0 or obs.street is Street.PREFLOP:
             return super()._start_street(obs)
         try:
             return self._read_street(obs)
@@ -201,7 +254,9 @@ class TrainedGtoAgent(HeadsUpGtoAgent):
         state, line = line_of(obs)
         while line and line[-1][0].street == state.street:  # back to where this street began
             state, _ = line.pop()
-        mixed = blend(ranges[1 - me], self.read.model.reach(line, him, self.read.z), self.trust, obs.board)
+        mixed = blend(
+            ranges[1 - me], self.read.model.reach(line, him, self.read.z), self.range_trust, obs.board
+        )
         shape = self.flop_tree if obs.street is Street.FLOP else self.later_tree
         solve = StreetSolve.build(
             self.client,
@@ -211,8 +266,9 @@ class TrainedGtoAgent(HeadsUpGtoAgent):
             self._effective_stack(obs),
             shape,
         )
-        self.stats["read_locked_nodes"] += self._lock(solve, state, him, 1 - me)
-        self.client._call("POST", "/api/trust", {"trust": None if self.trust >= 1 else self.trust})
+        if self.trust > 0:
+            self.stats["read_locked_nodes"] += self._lock(solve, state, him, 1 - me)
+            self.client._call("POST", "/api/trust", {"trust": None if self.trust >= 1 else self.trust})
         solve.run(self.iterations[obs.street], self.target_exploit_pct)
         self._solve, self._solve_street = solve, obs.street
         self.stats[f"read_{obs.street.value}"] += 1

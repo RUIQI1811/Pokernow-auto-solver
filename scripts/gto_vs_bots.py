@@ -23,6 +23,7 @@ from pathlib import Path
 
 from apai.agents import make_agent
 from apai.agents.gto_hu import HeadsUpGtoAgent
+from apai.agents.odd import OddAgent
 from apai.agents.offset_gto import OffsetGtoAgent, ReadTracker, aggr_limits
 from apai.agents.trained_gto import PlayerRead, TrainedGtoAgent
 from apai.core.types import Street
@@ -101,6 +102,19 @@ def main() -> None:
     )
     ap.add_argument("--agent", choices=["gto", "offset", "trained"], default="gto")
     ap.add_argument("--trust", type=float, default=0.5, help="offset, trained: trust in the read (1 = full)")
+    ap.add_argument(
+        "--read-start",
+        choices=["people", "gto"],
+        default="people",
+        help="trained: what an opponent is before he has shown anything: the average person, or GTO, with trust only "
+        "as far as his own hands show that he does not play it (docs/phase14-gto-start.md; use without --trust-ramp)",
+    )
+    ap.add_argument(
+        "--read-half-life",
+        type=int,
+        default=None,
+        help="trained: a hand counts half after this many more hands, so the read follows a change of style",
+    )
     ap.add_argument("--refresh", type=int, default=200, help="offset: hands between read updates")
     ap.add_argument(
         "--first-read", type=int, default=None, help="offset: early reads every N hands until --refresh"
@@ -308,7 +322,7 @@ def main() -> None:
                 else:
                     gto = OffsetGtoAgent(client, tracker, offset_streets=streets, **settings)
             elif args.agent == "trained":
-                tracker = PlayerRead(name, TrainedRead.load())
+                tracker = PlayerRead(name, TrainedRead.starting_at(args.read_start), args.read_half_life)
                 gto = TrainedGtoAgent(client, tracker, args.trust, args.trust_ramp, **common)
             else:
                 gto = HeadsUpGtoAgent(client, **common)
@@ -342,6 +356,8 @@ def main() -> None:
                     tracker.restore(saved["tracker"])
                 print(f"{name:8s} resuming at deck {len(chips) // 2}", flush=True)
             start_deck = len(chips) // 2
+            if isinstance(opp, OddAgent):
+                opp.new_hand(len(chips))
             t = time.monotonic()
 
             hands_file = (
@@ -368,6 +384,7 @@ def main() -> None:
                 rivers=rivers,
                 rivers_file=rivers_file,
                 deck_seed=args.seed + k,
+                opp=opp,
             ):
                 if rivers:  # before the tracker sees the hand: both arms use the read it was played with
                     for card, arm, again in rivers.play(hist, f"{deck_seed}/{len(chips)}"):
@@ -377,6 +394,8 @@ def main() -> None:
                 if tracker:
                     tracker.observe(hist)
                 chips.append(hist.payoffs[hist.players.index("gto")])
+                if isinstance(opp, OddAgent):
+                    opp.new_hand(len(chips))
                 if hands_file:
                     now = dict(gto.stats)
                     hands_file.write(json.dumps(hand_record(hist, len(chips) - 1, now, last_stats)) + "\n")

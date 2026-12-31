@@ -83,6 +83,8 @@ CALL, CHECK, BET = Action.call(), Action.check(), Action.bet
         ("station_v3", ("7c", "8c"), [Action.raise_to(6), BET(9)], [CALL, CHECK]),
         ("tag_v3", ("Kd", "8c"), [Action.raise_to(6), CHECK, CHECK], [CALL, CHECK, CHECK]),
         ("nit_v3", ("Ac", "7d"), [Action.raise_to(6), Action.raise_to(30)], [CALL, BET(8)]),
+        ("odd1", ("Kd", "8c"), [Action.raise_to(6), CHECK, BET(9)], [CALL, CHECK, CHECK]),
+        ("shift2", ("7c", "8c"), [Action.raise_to(6)], [CALL]),
     ],
 )
 def test_chances_are_the_bots_own(style, hole, mine, his):
@@ -117,6 +119,19 @@ def test_an_all_in_scores_the_same_however_it_ends(streets):
     fold, lost, _ = scores
     assert fold.won > 0 > lost.won
     assert fold.fair == pytest.approx(lost.fair)
+
+
+def test_a_bot_that_shifts_is_scored_with_the_style_it_had():
+    bot, me = make_agent("shift3", name="shift3", seed=1), make_agent("tag_v3", name="gto", seed=1)
+    styles = set()
+    for i in (0, 249, 250, 999):
+        bot.new_hand(i)
+        styles.add(bot.habits.seed)
+        hist = Table(TableConfig(n_players=2)).play_hand([me, bot], button=1, deck_seed=i)
+        fresh = make_agent("shift3", name="shift3")
+        score = DeckScorer().score(record(hist, i), fresh)
+        assert score.won == hist.payoffs[0] and fresh.habits.seed == bot.habits.seed
+    assert len(styles) == 3
 
 
 def test_an_action_the_bot_never_takes_is_refused():

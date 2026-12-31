@@ -4,7 +4,9 @@ A small network gives the chance of every action (fold, check or call, a bet by 
 hand, a situation (:mod:`apai.modeling.line_state`) and a player. The player is a short vector ``z``: zero is the
 average person, and the vectors of the people it was trained on spread around zero with a variance of one.
 
-* **Start.** Before he has shown anything the opponent is the average person, not the solver.
+* **Start.** Before he has shown anything the opponent is the average person, not the solver. In a model with a
+  ``prior`` (``gto_read.npz``) zero is GTO instead: a new opponent plays like the solver until his own hands say otherwise,
+  and :meth:`TrainedRead.evidence` tells how clearly they do.
 * **Moving toward him.** :meth:`TrainedRead.fit` finds the ``z`` that best explains his hands so far, held back
   toward zero as strongly as real people differ (:class:`Belief`). Every action on every street counts, at the size it faced.
 * **His cards.** Hands he did not show count too: the chance of his actions is averaged over the hands he could
@@ -26,6 +28,7 @@ import numpy as np
 from apai.core.types import ActionKind, HandHistory
 from apai.eval.card_tables import CARD_INDEX, HAS_CARD, combo
 from apai.modeling.line_state import (
+    FIRST_SIZE,
     N_ACTIONS,
     N_PUBLIC,
     RUNOUTS,
@@ -38,6 +41,7 @@ from apai.modeling.line_state import (
 )
 
 MODEL_FILE = Path(__file__).with_name("trained_read.npz")
+GTO_MODEL_FILE = Path(__file__).with_name("gto_read.npz")  # the same network with GTO at zero
 COMBOS_PER_HAND = 48  # sampled hands that stand for all he could have held, when fitting
 
 
@@ -59,15 +63,23 @@ class Seen:
 
 @dataclass(frozen=True)
 class Belief:
-    """What is known of a player: his vector, and how sure of it we are (inverse of the covariance). Starts at the
-    average person with the spread of real people, and takes in new hands without needing the old ones again."""
+    """What is known of a player: his vector, and how sure of it we are (inverse of the covariance). Takes in new
+    hands without needing the old ones again."""
 
     z: np.ndarray
     precision: np.ndarray
 
     @classmethod
-    def start(cls, dim: int) -> Belief:
-        return cls(np.zeros(dim), np.eye(dim))
+    def start(cls, dim: int, prior: np.ndarray | None = None) -> Belief:
+        """Nothing known. ``prior``: inverse of how far players are spread around zero (default: one each way)."""
+        return cls(np.zeros(dim), np.eye(dim) if prior is None else prior)
+
+    def fade(self, start: Belief, keep: float) -> Belief:
+        """The same with all hands so far counting only ``keep`` as much, so that a player can change."""
+        at_start = start.precision @ start.z
+        precision = start.precision + keep * (self.precision - start.precision)
+        z = np.linalg.solve(precision, at_start + keep * (self.precision @ self.z - at_start))
+        return Belief(z, precision)
 
 
 def seen_hand(hist: HandHistory, seat: int, rng: np.random.Generator) -> Seen | None:
@@ -124,13 +136,21 @@ def _spread(order: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
 class TrainedRead:
     def __init__(self, weights: dict[str, np.ndarray]) -> None:
         self.w = {k: np.asarray(v, dtype=np.float32) for k, v in weights.items()}
+        prior = self.w.get("prior")
+        self.starts_at_gto = prior is not None
         self.dim = self.w["a.weight"].shape[1] - N_PUBLIC
+        self.start = Belief.start(self.dim, None if prior is None else prior.astype(float))
         self.name = f"{zlib.crc32(b''.join(self.w[k].tobytes() for k in sorted(self.w))):08x}"
 
     @classmethod
     def load(cls, path: Path = MODEL_FILE) -> TrainedRead:
         with np.load(path) as f:
             return cls({k: f[k] for k in f.files})
+
+    @classmethod
+    def starting_at(cls, start: str) -> TrainedRead:
+        """The read whose start, before any hand of the opponent, is the average person ("people") or GTO ("gto")."""
+        return cls.load({"people": MODEL_FILE, "gto": GTO_MODEL_FILE}[start])
 
     def logits(self, x: np.ndarray, hand_part: np.ndarray) -> tuple[np.ndarray, tuple]:
         """``x``: (n, public + z); ``hand_part``: (n, combos, hidden)."""
@@ -161,7 +181,7 @@ class TrainedRead:
         from scipy.optimize import minimize
 
         if before is None:
-            before = Belief.start(self.dim)
+            before = self.start
         if not hands:
             return before
         surprise = self._surprise(hands)
@@ -177,6 +197,35 @@ class TrainedRead:
         curve = np.array([(surprise(z + d)[1] - surprise(z - d)[1]) / 0.2 for d in step])
         size, axes = np.linalg.eigh((curve + curve.T) / 2)
         return Belief(z, before.precision + (axes * np.maximum(size, 0)) @ axes.T)
+
+    def evidence(self, hands: Sequence[Seen], z: np.ndarray) -> tuple[float, float]:
+        """How much better a player with this ``z`` explains the hands than GTO (zero) does: differences of the log chance
+        of his folds, calls and bets, first of whole hands, then of his play after the flop given his play before it.
+        The size of a bet does not count: betting an odd size is not yet a reason to answer him differently."""
+        a, b = (self.line_chances(hands, v) for v in (z, np.zeros(self.dim)))
+        return float((a[0] - b[0]).sum()), float((a[1] - b[1]).sum())
+
+    def line_chances(self, hands: Sequence[Seen], z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Per hand, the log chance of what he did (fold, check or call, bet), and of the part after the flop."""
+        whole, late = [], []
+        for h in hands:
+            x = np.hstack([h.public, np.tile(z.astype(np.float32), (len(h.public), 1))])
+            out, _ = self.logits(x, h.hands @ self.w["b.weight"].T)
+            p = np.exp(np.where(h.legal[:, None], out - out.max(axis=2, keepdims=True), -np.inf))
+            p /= p.sum(axis=2, keepdims=True)
+            did = np.stack(
+                [
+                    q[:, a] if a < FIRST_SIZE else q[:, FIRST_SIZE:].sum(1)
+                    for q, a in zip(p, h.action, strict=True)
+                ]
+            )
+            did = np.log(np.maximum(did, 1e-12))
+            before = did[h.public[:, 0] > 0].sum(axis=0)  # preflop
+            total = did.sum(axis=0)
+            total, before = (x[0] if h.shown else np.log(np.exp(x).mean()) for x in (total, before))
+            whole.append(total)
+            late.append(total - before)
+        return np.array(whole), np.array(late)
 
     def _surprise(self, hands: Sequence[Seen]) -> Callable[[np.ndarray], tuple[float, np.ndarray]]:
         """z -> minus the log chance of what he did in these hands, and its gradient."""
