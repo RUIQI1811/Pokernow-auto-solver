@@ -1,4 +1,4 @@
-"""Paired comparison of heads-up runs against ``_v3`` bots, with most of the luck taken out.
+"""Paired comparison of heads-up runs against ``_v3``, ``odd`` or ``shift`` bots, with most of the luck taken out.
 
 Takes the same ``--save-hands`` files as ``compare_runs.py`` and scores every hand twice: the chips
 won, and :mod:`apai.eval.luck`. Reports both, so the old number stays visible::
