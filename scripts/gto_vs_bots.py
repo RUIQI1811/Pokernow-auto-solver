@@ -109,7 +109,7 @@ def main() -> None:
         "--trust-ramp",
         type=int,
         default=None,
-        help="offset: a read from fewer hands than N gets trust * hands / N",
+        help="offset, trained: a read from fewer hands than N gets trust * hands / N",
     )
     ap.add_argument(
         "--trust-max",
@@ -309,7 +309,7 @@ def main() -> None:
                     gto = OffsetGtoAgent(client, tracker, offset_streets=streets, **settings)
             elif args.agent == "trained":
                 tracker = PlayerRead(name, TrainedRead.load())
-                gto = TrainedGtoAgent(client, tracker, trust=args.trust, **common)
+                gto = TrainedGtoAgent(client, tracker, args.trust, args.trust_ramp, **common)
             else:
                 gto = HeadsUpGtoAgent(client, **common)
             opp = make_agent(name, name=name, seed=args.seed + 100 + k)
